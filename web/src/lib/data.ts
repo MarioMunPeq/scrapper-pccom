@@ -224,13 +224,15 @@ export function activeProducts(products: Product[]): Product[] {
 }
 
 export function isAtHistoricalMin(product: Product): boolean {
-  if (product.numDiasHistorial < 2) return false
+  // Mínimo histórico real: al menos 7 días observados, dos precios distintos y
+  // el precio actual por debajo de todas las observaciones anteriores.
+  if (product.numDiasHistorial < 7) return false
   if (product.currentPrice === null || product.minPriceHistorico === null) return false
   if (product.maxPriceHistorico === null) return false
-  // Un histórico completamente plano no es un mínimo: hace falta que alguna
-  // observación previa haya sido más cara.
   if (product.maxPriceHistorico <= product.minPriceHistorico + 0.005) return false
-  return product.currentPrice <= product.minPriceHistorico + 0.005
+  if (product.currentPrice > product.minPriceHistorico + 0.005) return false
+  if (product.prevPrice === null || product.currentPrice >= product.prevPrice - 0.005) return false
+  return true
 }
 
 export function specLine(product: Product): string {

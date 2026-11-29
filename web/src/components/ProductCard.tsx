@@ -1,11 +1,12 @@
 import { ArrowUpRight, Star } from 'lucide-react'
 import Sparkline from './Sparkline'
+import Price from './Price'
+import ChipDelta from './ChipDelta'
 import {
   formatDayMonth,
   formatDayMonthNumeric,
-  formatPct,
-  formatPrice,
-  formatSignedPct,
+  formatPercent,
+  formatPrice2,
 } from '../lib/format'
 import { isAtHistoricalMin, type Product } from '../lib/data'
 import { productHref } from '../lib/router'
@@ -42,11 +43,13 @@ export default function ProductCard({
       : sparkValues.length > 1 && sparkValues[sparkValues.length - 1] > sparkValues[0]
         ? 'is-up'
         : 'is-flat'
-  const recentPct = product.deltaPct
-  const hasRecent = recentPct !== null && recentPct !== 0
   const prevLabel = product.prevDate ? formatDayMonthNumeric(product.prevDate) : null
+  const firstObservation = product.prevDate === null || product.deltaPct === null
   const hasBadge = product.isNew || atMin || product.isDiscontinued
-  const recentClass = recentPct !== null && recentPct < 0 ? 'is-down' : 'is-up'
+  const pvprPct =
+    product.pvpr !== null && product.discountPvpr !== null && product.discountPvpr > 0
+      ? -product.discountPvpr
+      : null
 
   return (
     <article className="card" data-card="true" data-sku={product.sku}>
@@ -104,30 +107,31 @@ export default function ProductCard({
         </div>
       )}
 
-      <div className="card__price-row">
-        <div className="card__price-block">
-          <span className="card__price">{formatPrice(product.currentPrice)}</span>
-          <span className="card__price-note">
-            {product.pvpr !== null ? (
-              <>
-                <span className="card__pvpr">PVPR {formatPrice(product.pvpr)}</span>
-                {product.discountPvpr !== null && product.discountPvpr > 0 && (
-                  <span className="card__pvpr-pct">
-                    · {formatPct(-product.discountPvpr)}
-                  </span>
-                )}
-              </>
-            ) : (
-              <span>Sin PVPR publicado</span>
-            )}
+      <div className="card__price">
+        <div className="card__price-main" data-price-row="1">
+          <Price value={product.currentPrice} size="card" />
+          <span className="card__spark" aria-hidden="true">
+            <Sparkline values={sparkValues} className={trend} />
           </span>
         </div>
-        <div className="card__spark">
-          <Sparkline values={sparkValues} className={trend} />
-          {hasRecent && prevLabel && (
-            <span className={`card__spark-note ${recentClass}`}>
-              vs {prevLabel} {formatSignedPct(recentPct)}
-            </span>
+
+        <div className="card__price-movement" data-price-row="2">
+          {firstObservation ? (
+            <span className="card__first-observation">Primera observación</span>
+          ) : (
+            <ChipDelta pct={product.deltaPct} abs={product.deltaAbs} vs={prevLabel} />
+          )}
+        </div>
+
+        <div className="card__price-pvpr" data-price-row="3">
+          {product.pvpr !== null ? (
+            <>
+              <span>PVPR</span>{' '}
+              <span className="card__pvpr-amount">{formatPrice2(product.pvpr)}</span>
+              {pvprPct !== null && <span> · {formatPercent(pvprPct)}</span>}
+            </>
+          ) : (
+            <span>Sin PVPR publicado</span>
           )}
         </div>
       </div>

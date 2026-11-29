@@ -2,16 +2,23 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, Info, Star } from 'lucide-react'
 import PriceChart from '../components/PriceChart'
 import ChipDelta from '../components/ChipDelta'
+import Price from '../components/Price'
 import ProductCard from '../components/ProductCard'
 import type { Product as ProductModel } from '../lib/data'
 import { isAtHistoricalMin } from '../lib/data'
 import {
+  dayNumber,
+  daysBetween,
   formatDate,
   formatDayMonth,
+  formatDayMonthNumeric,
+  formatGapRange,
   formatNumber,
-  formatPct,
+  formatPercent,
   formatPrice,
+  formatPrice2,
   formatSignedPrice,
+  isoFromDay,
   plural,
 } from '../lib/format'
 import { HREFS } from '../lib/router'
@@ -29,6 +36,17 @@ interface ProductProps {
   onOpenProduct: (sku: string) => void
   onBack: () => void
 }
+
+type HistoryRow =
+  | {
+      kind: 'price'
+      date: string
+      value: number
+      pct: number | null
+      pvprPct: number | null
+      availability: string
+    }
+  | { kind: 'gap'; label: string }
 
 export default function Product({
   product,
@@ -82,25 +100,46 @@ export default function Product({
         ? [[product.lastSeen, product.currentPrice]]
         : []
   const atMin = isAtHistoricalMin(product)
-  const priceText = formatPrice(product.currentPrice, 'detalle')
-  const comma = priceText.lastIndexOf(',')
-  const priceInt = comma >= 0 ? priceText.slice(0, comma) : priceText
-  const priceDec = comma >= 0 ? priceText.slice(comma) : ''
   const totalAbs =
     product.firstPrice !== null && product.currentPrice !== null
       ? product.currentPrice - product.firstPrice
       : null
   const totalPct =
     totalAbs !== null && product.firstPrice ? (totalAbs / product.firstPrice) * 100 : null
+  const firstObservation = product.prevDate === null || product.deltaPct === null
+  const prevLabel = product.prevDate ? formatDayMonthNumeric(product.prevDate) : null
+  const pvprPct =
+    product.pvpr !== null && product.discountPvpr !== null && product.discountPvpr > 0
+      ? -product.discountPvpr
+      : null
 
   const ordered = [...points].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
-  const historyRows = ordered
-    .map(([date, value], index) => {
-      const previous = index > 0 ? ordered[index - 1][1] : null
-      const pct = previous !== null && previous !== 0 ? ((value - previous) / previous) * 100 : null
-      return { date, value, pct }
+  const historyRows: HistoryRow[] = []
+  for (let index = 0; index < ordered.length; index += 1) {
+    const [date, value] = ordered[index]
+    const previous = index > 0 ? ordered[index - 1] : null
+    if (previous) {
+      const missing = daysBetween(previous[0], date)
+      if (missing > 1) {
+        const from = isoFromDay(dayNumber(previous[0]) + 1)
+        const to = isoFromDay(dayNumber(date) - 1)
+        historyRows.push({ kind: 'gap', label: `Sin datos del ${formatGapRange(from, to)}` })
+      }
+    }
+    historyRows.push({
+      kind: 'price',
+      date,
+      value,
+      pct: previous && previous[1] ? ((value - previous[1]) / previous[1]) * 100 : null,
+      pvprPct:
+        product.pvpr !== null && product.pvpr > 0
+          ? ((value - product.pvpr) / product.pvpr) * 100
+          : null,
+      availability: product.availabilityShort || 'Sin dato',
     })
-    .reverse()
+  }
+  historyRows.reverse()
+  const recordCount = historyRows.filter((row) => row.kind === 'price').length
 
   const price = product.currentPrice
   const candidates = products
@@ -153,21 +192,27 @@ export default function Product({
             <span className="product-price__label">
               {product.isDiscontinued ? 'Último precio observado' : 'Precio actual'}
             </span>
-            <strong className="product-price__value">
-              <span className="product-price__int">{priceInt}</span>
-              {priceDec && <span className="product-price__dec">{priceDec}</span>}
-            </strong>
-            <div className="product-price__row">
-              {product.pvpr !== null && (
-                <span className="product-price__pvpr">PVPR {formatPrice(product.pvpr, 'detalle')}</span>
+            <Price value={product.currentPrice} size="detail" className="product-price__value" />
+            <div className="product-price__movement">
+              {firstObservation ? (
+                <span className="product-price__first">Primera observación</span>
+              ) : (
+                <ChipDelta pct={product.deltaPct} abs={product.deltaAbs} vs={prevLabel} />
               )}
-              {product.pvpr !== null && product.discountPvpr !== null && product.discountPvpr > 0 && (
-                <span className="product-price__discount">
-                  · {formatPct(-product.discountPvpr)}
-                </span>
-              )}
-              {product.deltaPct !== null && product.deltaPct !== 0 && (
-                <ChipDelta pct={product.deltaPct} abs={product.deltaAbs} />
+            </div>
+            <div className="product-price__pvpr-line">
+              {product.pvpr !== null ? (
+                <>
+                  <span>PVPR</span>{' '}
+                  <span className="product-price__pvpr-amount">
+                    {formatPrice2(product.pvpr)}
+                  </span>
+                  {pvprPct !== null && (
+                    <span className="product-price__discount"> · {formatPercent(pvprPct)}</span>
+                  )}
+                </>
+              ) : (
+                <span>Sin PVPR publicado</span>
               )}
             </div>
             <div className="product-price__actions">
@@ -246,37 +291,6 @@ export default function Product({
                 emptyLabel="Sin observaciones de precio"
               />
             </div>
-
-            <div className="stats-strip">
-              <div className="stat">
-                <span className="stat__key">Mínimo histórico</span>
-                <span className="stat__value">{formatPrice(product.minPriceHistorico)}</span>
-                <span className="stat__note">
-                  {atMin ? 'Precio actual en mínimo' : 'Mejor precio registrado'}
-                </span>
-              </div>
-              <div className="stat">
-                <span className="stat__key">Máximo histórico</span>
-                <span className="stat__value">{formatPrice(product.maxPriceHistorico)}</span>
-                <span className="stat__note">Precio más alto observado</span>
-              </div>
-              <div className="stat">
-                <span className="stat__key">Variación total</span>
-                <span className="stat__value">
-                  {totalAbs === null ? '—' : formatSignedPrice(totalAbs)}
-                </span>
-                <span className="stat__note">
-                  {totalPct === null ? 'Sin primer precio' : `${formatPct(totalPct)} desde el inicio`}
-                </span>
-              </div>
-              <div className="stat">
-                <span className="stat__key">Días observados</span>
-                <span className="stat__value">{formatNumber(product.numDiasHistorial)}</span>
-                <span className="stat__note">
-                  {product.firstSeen ? `desde ${formatDayMonth(product.firstSeen)}` : '—'}
-                </span>
-              </div>
-            </div>
           </div>
 
           <aside>
@@ -303,14 +317,39 @@ export default function Product({
               ))}
             </div>
 
-            <div className="product-note">
-              <Info size={16} strokeWidth={1.7} aria-hidden="true" />
-              <p>
-                El precio mostrado es el último observado en PcComponentes, con IVA incluido.
-                {product.isDiscontinued
-                  ? ' El producto ya no aparece en el catálogo: su histórico se conserva para no falsear comparativas.'
-                  : ' Si el producto lleva días sin cambiar, el histórico lo refleja tal cual: no se inventan variaciones.'}
-              </p>
+            <div className="stats-strip">
+              <div className="stat">
+                <span className="stat__key">Mínimo histórico</span>
+                <span className="stat__value">
+                  {formatPrice(product.minPriceHistorico, 'kpi')}
+                </span>
+                <span className="stat__note">
+                  {atMin ? 'Precio actual en mínimo' : 'Mejor precio registrado'}
+                </span>
+              </div>
+              <div className="stat">
+                <span className="stat__key">Máximo histórico</span>
+                <span className="stat__value">
+                  {formatPrice(product.maxPriceHistorico, 'kpi')}
+                </span>
+                <span className="stat__note">Precio más alto observado</span>
+              </div>
+              <div className="stat">
+                <span className="stat__key">Variación total</span>
+                <span className="stat__value">
+                  {totalAbs === null ? '—' : formatSignedPrice(totalAbs, 0)}
+                </span>
+                <span className="stat__note">
+                  {totalPct === null ? 'Sin primer precio' : `${formatPercent(totalPct)} desde el inicio`}
+                </span>
+              </div>
+              <div className="stat">
+                <span className="stat__key">Días observados</span>
+                <span className="stat__value">{formatNumber(product.numDiasHistorial)}</span>
+                <span className="stat__note">
+                  {product.firstSeen ? `desde ${formatDayMonth(product.firstSeen)}` : '—'}
+                </span>
+              </div>
             </div>
           </aside>
         </div>
@@ -319,43 +358,74 @@ export default function Product({
           <div className="detail-section__head">
             <h3 id="historial-title">Historial</h3>
             <span className="mono-label">
-              {formatNumber(historyRows.length)}{' '}
-              {plural(historyRows.length, 'registro', 'registros')}
+              {formatNumber(recordCount)} {plural(recordCount, 'registro', 'registros')}
             </span>
           </div>
-          {historyRows.length > 0 ? (
-            <div className="history-table-wrap">
-              <table className="history-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Fecha</th>
-                    <th scope="col">Precio</th>
-                    <th scope="col">Variación</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {historyRows.map((row, index) => (
-                    <tr key={`${row.date}-${index}`}>
-                      <td>{formatDate(row.date)}</td>
-                      <td className="history-table__price">{formatPrice(row.value)}</td>
-                      <td>
-                        {row.pct === null ? (
-                          <span className="history-table__flat">—</span>
-                        ) : (
-                          <span
-                            className={`history-table__delta ${
-                              row.pct < 0 ? 'is-down' : row.pct > 0 ? 'is-up' : 'is-flat'
-                            }`}
-                          >
-                            {formatPct(row.pct)}
-                          </span>
-                        )}
-                      </td>
+          {recordCount > 0 ? (
+            <>
+              <div className="history-table-wrap">
+                <table className="history-table">
+                  <colgroup>
+                    <col style={{ width: '18%' }} />
+                    <col style={{ width: '18%' }} />
+                    <col style={{ width: '16%' }} />
+                    <col style={{ width: '20%' }} />
+                    <col style={{ width: '28%' }} />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th scope="col">Fecha</th>
+                      <th scope="col">Precio</th>
+                      <th scope="col">Variación</th>
+                      <th scope="col">vs PVPR</th>
+                      <th scope="col">Disponibilidad</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {historyRows.map((row, index) =>
+                      row.kind === 'gap' ? (
+                        <tr className="history-table__gap" key={`gap-${row.label}`}>
+                          <td colSpan={5}>{row.label}</td>
+                        </tr>
+                      ) : (
+                        <tr
+                          className={index === 0 ? 'is-latest' : undefined}
+                          key={`${row.date}-${index}`}
+                        >
+                          <td>{formatDate(row.date)}</td>
+                          <td className="history-table__price">
+                            <Price value={row.value} />
+                          </td>
+                          <td>
+                            {row.pct === null ? (
+                              <span className="history-table__flat">—</span>
+                            ) : (
+                              <span
+                                className={`history-table__delta ${
+                                  row.pct < 0 ? 'is-down' : row.pct > 0 ? 'is-up' : 'is-flat'
+                                }`}
+                              >
+                                {formatPercent(row.pct)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="history-table__pvpr">
+                            {row.pvprPct === null ? '—' : formatPercent(row.pvprPct)}
+                          </td>
+                          <td>{row.availability}</td>
+                        </tr>
+                      )
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <p className="history-note">
+                El precio mostrado es el último observado en PcComponentes, con IVA incluido.
+                {product.isDiscontinued
+                  ? ' El producto ya no aparece en el catálogo: su histórico se conserva para no falsear comparativas.'
+                  : ' Si el producto lleva días sin cambiar, el histórico lo refleja tal cual: no se inventan variaciones.'}
+              </p>
+            </>
           ) : (
             <p className="detail-section__empty">
               Todavía no hay observaciones de precio para este PC.

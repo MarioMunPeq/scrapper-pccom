@@ -24,17 +24,19 @@ const oneDecimal = new Intl.NumberFormat('es-ES', {
 })
 
 export const MINUS = '\u2212'
-export const THIN_SPACE = '\u2009'
+/** Espacio fino no separable que exige la interfaz antes del símbolo %. */
+export const THIN_SPACE = '\u202f'
 export const NBSP = '\u00a0'
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 const WEEKDAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
 
-export type PriceMode = 'smart' | 'detalle'
+export type PriceMode = 'smart' | 'detalle' | 'kpi'
 
 /**
  * "smart": sin decimales si los céntimos son 0, con dos si no ("1.789 €", "2.048,25 €").
  * "detalle": siempre dos decimales (precio grande de la ficha).
+ * "kpi": sin decimales nunca (medianas, mínimos, máximos).
  */
 export function formatPrice(
   value: number | null | undefined,
@@ -42,8 +44,18 @@ export function formatPrice(
 ): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
   if (mode === 'detalle') return euro2.format(value)
+  if (mode === 'kpi') return euro0.format(value)
   const cents = Math.round(value * 100)
   return cents % 100 === 0 ? euro0.format(cents / 100) : euro2.format(value)
+}
+
+/** Separa un precio con céntimos en parte entera y parte decimal (",00 €"). */
+export function splitPrice(value: number | null | undefined): { int: string; dec: string } | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null
+  const text = euro2.format(value)
+  const comma = text.lastIndexOf(',')
+  if (comma < 0) return { int: text, dec: '' }
+  return { int: text.slice(0, comma), dec: text.slice(comma) }
 }
 
 export function formatPrice2(value: number | null | undefined): string {
@@ -65,22 +77,33 @@ export function formatSignedPrice(
   return `${sign}${formatPrice(Math.abs(value), resolved)}`
 }
 
-/** "−4,6 %" con menos U+2212 y espacio fino antes del símbolo. */
-export function formatPct(value: number | null | undefined): string {
+export type PercentMode = 'auto' | 'signed' | 'abs'
+
+/**
+ * Único formateador de porcentajes de la web: "−7,7 %" con U+2212 y U+202F.
+ * Una variación exactamente 0 se expresa como "Sin cambios".
+ */
+export function formatPercent(
+  value: number | null | undefined,
+  mode: PercentMode = 'auto'
+): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
-  const sign = value < 0 ? MINUS : ''
+  if (Math.abs(value) < 0.05) return 'Sin cambios'
+  const sign = value < 0 ? MINUS : mode === 'signed' ? '+' : ''
   return `${sign}${oneDecimal.format(Math.abs(value))}${THIN_SPACE}%`
+}
+
+/** "−4,6 %" con menos U+2212 y espacio fino no separable antes del símbolo. */
+export function formatPct(value: number | null | undefined): string {
+  return formatPercent(value, 'auto')
 }
 
 export function formatPctAbs(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
-  return `${oneDecimal.format(Math.abs(value))}${THIN_SPACE}%`
+  return formatPercent(value, 'abs')
 }
 
 export function formatSignedPct(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
-  const sign = value > 0 ? '+' : value < 0 ? MINUS : ''
-  return `${sign}${oneDecimal.format(Math.abs(value))}${THIN_SPACE}%`
+  return formatPercent(value, 'signed')
 }
 
 /** "−120 € (−4,6 %)" */
@@ -130,6 +153,18 @@ export function formatDayMonthNumeric(iso: string | null | undefined): string {
   const p = parseISO(iso)
   if (!p) return '—'
   return `${String(p.d).padStart(2, '0')}/${String(p.m).padStart(2, '0')}`
+}
+
+/** "24 al 25 nov" o "30 nov al 1 dic" para los huecos del histórico. */
+export function formatGapRange(
+  fromIso: string | null | undefined,
+  toIso: string | null | undefined
+): string {
+  const from = parseISO(fromIso)
+  const to = parseISO(toIso)
+  if (!from || !to) return ''
+  if (from.m === to.m) return `${from.d} al ${to.d} ${MONTHS[to.m - 1]}`
+  return `${from.d} ${MONTHS[from.m - 1]} al ${to.d} ${MONTHS[to.m - 1]}`
 }
 
 /** "jue 26 nov 2026" */

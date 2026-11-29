@@ -4,12 +4,12 @@ import {
   dayNumber,
   formatDayMonth,
   formatFullDate,
-  formatPct,
+  formatPercent,
   formatPrice,
   formatPrice2,
   isoFromDay,
 } from '../lib/format'
-import { buildAxis, buildTimeTicks, medianInterval } from '../lib/scale'
+import { buildAxis, buildTimeTicks, formatAxisEuro, medianInterval } from '../lib/scale'
 import { prefersReducedMotion } from '../lib/motion'
 
 export interface PricePoint {
@@ -381,14 +381,14 @@ export default function PriceChart({
     const delta = first.value !== 0 ? ((last.value - first.value) / first.value) * 100 : 0
     return `${chartLabel}. ${formatDayMonth(first.date)} a ${formatDayMonth(
       last.date
-    )}. Entre ${formatPrice(min)} y ${formatPrice(max)}. Variación ${formatPct(delta)}.`
+    )}. Entre ${formatPrice(min, 'kpi')} y ${formatPrice(max, 'kpi')}. Variación ${formatPercent(delta)}.`
   }, [series, chartLabel, emptyLabel])
 
   const liveText =
     activePoint && hasLayout
       ? `${formatFullDate(activePoint.date)}: ${formatPrice2(activePoint.value)}${
           activePrevious
-            ? `, variación ${formatPct(
+            ? `, variación ${formatPercent(
                 ((activePoint.value - activePrevious.value) / activePrevious.value) * 100
               )}`
             : ''
@@ -510,7 +510,7 @@ export default function PriceChart({
                   className="chart__axis-text"
                   data-axis="y"
                 >
-                  {formatPrice(tick.value)}
+                  {formatAxisEuro(tick.value)}
                 </text>
               </g>
             ))}
@@ -606,7 +606,7 @@ export default function PriceChart({
                   textAnchor="end"
                   className="chart__pvpr-label"
                 >
-                  PVPR {formatPrice(pvpr)}
+                  PVPR {formatPrice2(pvpr)}
                 </text>
               </g>
             )}
@@ -660,14 +660,14 @@ export default function PriceChart({
                       : 'is-flat'
                 }
               >
-                {formatPct(((activePoint.value - activePrevious.value) / activePrevious.value) * 100)}
+                {formatPercent(((activePoint.value - activePrevious.value) / activePrevious.value) * 100)}
               </strong>
             </div>
           )}
           {pvpr !== null && Number.isFinite(pvpr) && pvpr > 0 && (
             <div className="chart-tooltip__row">
               <span>PVPR</span>
-              <strong>{formatPrice(pvpr)}</strong>
+              <strong>{formatPrice2(pvpr)}</strong>
             </div>
           )}
           {activeBar && (

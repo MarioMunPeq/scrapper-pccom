@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { Check, ChevronRight, Search, X } from 'lucide-react'
 import {
   countActiveFilters,
@@ -240,10 +240,12 @@ export default function FilterPanel({
               <span
                 className="range-slider__fill"
                 aria-hidden="true"
-                style={{
-                  left: `${((low - bounds.min) / Math.max(1, bounds.max - bounds.min)) * 100}%`,
-                  right: `${100 - ((high - bounds.min) / Math.max(1, bounds.max - bounds.min)) * 100}%`,
-                }}
+                style={
+                  {
+                    '--range-low': (low - bounds.min) / Math.max(1, bounds.max - bounds.min),
+                    '--range-high': (high - bounds.min) / Math.max(1, bounds.max - bounds.min),
+                  } as CSSProperties
+                }
               />
               <input
                 type="range"

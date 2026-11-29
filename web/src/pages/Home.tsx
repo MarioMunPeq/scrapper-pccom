@@ -3,6 +3,7 @@ import { ArrowRight } from 'lucide-react'
 import PriceChart from '../components/PriceChart'
 import Sparkline from '../components/Sparkline'
 import ChipDelta from '../components/ChipDelta'
+import Price from '../components/Price'
 import Segmented from '../components/Segmented'
 import type { Meta, Product } from '../lib/data'
 import { activeProducts, datasetStats, movements, priceRanges } from '../lib/data'
@@ -10,7 +11,7 @@ import {
   formatDateTime,
   formatDayMonth,
   formatNumber,
-  formatPct,
+  formatPercent,
   formatPrice,
   formatPriceRange,
   formatSignedPrice,
@@ -75,9 +76,11 @@ function MovementRow({
             ? product.firstSeen
               ? `Desde ${formatDayMonth(product.firstSeen)}`
               : 'Primera observación'
-            : formatPrice(product.prevPrice)}
+            : <Price value={product.prevPrice} />}
         </span>
-        <span className="movement__new">{formatPrice(product.currentPrice)}</span>
+        <span className="movement__new">
+          <Price value={product.currentPrice} />
+        </span>
       </span>
       <span className="movement__chip">
         {isNew ? (
@@ -86,7 +89,9 @@ function MovementRow({
           <>
             <ChipDelta pct={product.deltaPct} abs={product.deltaAbs} />
             {product.deltaAbs !== null && product.deltaAbs !== 0 && (
-              <span className="movement__delta">{formatSignedPrice(product.deltaAbs)}</span>
+              <span className="movement__delta">
+                {formatSignedPrice(product.deltaAbs, 2)}
+              </span>
             )}
           </>
         )}
@@ -222,7 +227,9 @@ export default function Home({ products, meta, onOpenProduct }: HomeProps) {
               </span>
             </div>
             <div className="hero-panel__median">
-              <strong className="hero-panel__value">{formatPrice(stats.medianPrice)}</strong>
+              <strong className="hero-panel__value">
+                {formatPrice(stats.medianPrice, 'kpi')}
+              </strong>
             </div>
             <div className="hero-panel__caption">
               {stats.medianDeltaPct !== null && stats.prevScrape ? (
@@ -237,17 +244,21 @@ export default function Home({ products, meta, onOpenProduct }: HomeProps) {
             <div className="hero-panel__grid">
               <div>
                 <span className="hero-panel__key">Mínimo</span>
-                <strong className="hero-panel__figure">{formatPrice(stats.minPrice)}</strong>
+                <strong className="hero-panel__figure">
+                  {formatPrice(stats.minPrice, 'kpi')}
+                </strong>
               </div>
               <div>
                 <span className="hero-panel__key">Máximo</span>
-                <strong className="hero-panel__figure">{formatPrice(stats.maxPrice)}</strong>
+                <strong className="hero-panel__figure">
+                  {formatPrice(stats.maxPrice, 'kpi')}
+                </strong>
               </div>
               <div>
                 <span className="hero-panel__key">Bajo el PVPR</span>
                 <strong className="hero-panel__figure">
                   {formatNumber(stats.withDiscount)}
-                  <small>{formatPct(stats.discountShare)}</small>
+                  <small>{formatPercent(stats.discountShare)}</small>
                 </strong>
               </div>
               <div>
@@ -405,7 +416,7 @@ export default function Home({ products, meta, onOpenProduct }: HomeProps) {
                   </span>
                   <span className="range-row__count">{formatNumber(bucket.count)}</span>
                   <span className="range-row__pct">
-                    {rangeTotal > 0 ? formatPct((bucket.count / rangeTotal) * 100) : '—'}
+                    {rangeTotal > 0 ? formatPercent((bucket.count / rangeTotal) * 100) : '—'}
                   </span>
                 </a>
               ))}

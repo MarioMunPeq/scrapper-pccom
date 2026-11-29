@@ -434,8 +434,49 @@
 }
 
 .chip-delta--flat {
-  color: var(--text-2);
+  color: var(--text-3);
   background: var(--surface-2);
+}
+
+.chip-delta__vs {
+  color: inherit;
+  opacity: 0.72;
+}
+
+/* Precio con céntimos siempre visibles ----------------------------------- */
+.price {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.price__int {
+  font-size: 1em;
+  line-height: inherit;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.price__dec {
+  color: var(--text-2);
+  font-size: 0.6em;
+  line-height: inherit;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.price--card {
+  font-size: 28px;
+  line-height: 32px;
+}
+
+.price--detail {
+  font-size: var(--fs-price-xl);
+  line-height: 1;
 }
 
 .badge {
@@ -729,6 +770,8 @@
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   align-items: end;
   gap: 64px;
+  /* El eyebrow de la portada arranca 72px por debajo del header. */
+  padding-top: 8px;
 }
 
 .hero__title {
@@ -1399,6 +1442,26 @@
 /* --------------------------------------------------------------------------
    7. Catálogo
    -------------------------------------------------------------------------- */
+/* El eyebrow de catálogo y favoritos arranca 48px bajo el header. */
+.page.catalog,
+.page.favorites {
+  margin-top: -16px;
+}
+
+@media (max-width: 1023px) {
+  .page.catalog,
+  .page.favorites {
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 639px) {
+  .page.catalog,
+  .page.favorites {
+    margin-top: 16px;
+  }
+}
+
 .catalog-head {
   display: flex;
   align-items: flex-end;
@@ -2311,70 +2374,70 @@
   margin-top: 12px;
 }
 
-.card__spark {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  width: 96px;
-  color: var(--text-3);
-}
-
-.card__spark-note {
-  max-width: 96px;
-  color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 14px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.card__spark-note.is-down {
-  color: var(--down);
-}
-
-.card__spark-note.is-up {
-  color: var(--up);
-}
-
-.card__price-row {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8px;
+.card__price {
+  min-width: 0;
   margin-top: auto;
   padding-top: 20px;
 }
 
-.card__price-block {
+.card__price-main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  line-height: 32px;
+  white-space: nowrap;
+}
+
+.card__price-main > .price {
   min-width: 0;
 }
 
-.card__price {
-  display: block;
-  color: var(--text);
-  font-size: 28px;
-  line-height: 32px;
-  font-weight: 500;
-  letter-spacing: -0.025em;
-  font-variant-numeric: tabular-nums;
+.card__spark {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  width: 96px;
+  color: var(--text-3);
 }
 
-.card__price-note {
+.card__price-movement {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 4px;
+  min-width: 0;
+  margin-top: 6px;
+  overflow: hidden;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.card__price-movement > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card__first-observation {
   color: var(--text-3);
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 16px;
+}
+
+.card__price-pvpr {
+  display: block;
+  overflow: hidden;
+  margin-top: 4px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.card__pvpr {
+.card__pvpr-amount {
   text-decoration: line-through;
 }
 
@@ -2397,7 +2460,8 @@
   white-space: nowrap;
 }
 
-.card__arrow {
+.card__arrow,
+.card__external {
   flex: none;
   color: var(--text-3);
   transition:
@@ -2405,7 +2469,8 @@
     transform 160ms var(--ease-out);
 }
 
-.card:hover .card__arrow {
+.card:hover .card__arrow,
+.card:hover .card__external {
   color: var(--text);
   transform: translateX(3px);
 }
@@ -2421,8 +2486,12 @@
     min-height: 63px;
   }
 
-  .card__price {
+  .price--card {
     font-size: 26px;
+    line-height: 30px;
+  }
+
+  .card__price-main {
     line-height: 30px;
   }
 
