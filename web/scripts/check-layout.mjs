@@ -410,6 +410,60 @@ function unique(values) {
   return new Set(values).size === values.length
 }
 
+/** Agrupa las tarjetas por fila de la rejilla y compara la altura de sus títulos. */
+async function cardTitleRowIssues(page) {
+  return page.evaluate(() => {
+    const rows = []
+    for (const card of document.querySelectorAll('.product-grid [data-card="true"]')) {
+      const title = card.querySelector('.card__title')
+      if (!title) continue
+      const cardTop = card.getBoundingClientRect().top
+      const titleTop = Math.round(title.getBoundingClientRect().top * 10) / 10
+      let row = rows.find((item) => Math.abs(item.top - cardTop) <= 2)
+      if (!row) {
+        row = { top: cardTop, titles: [] }
+        rows.push(row)
+      }
+      row.titles.push(titleTop)
+    }
+    return rows
+      .filter((row) => row.titles.length > 1)
+      .map((row) => ({
+        count: row.titles.length,
+        spread: Math.round((Math.max(...row.titles) - Math.min(...row.titles)) * 10) / 10,
+        titles: row.titles,
+      }))
+  })
+}
+
+/** Detecta chips de % duplicando el % del PVPR y cualquier mención a "descuento". */
+async function pvprTextIssues(page) {
+  return page.evaluate(() => {
+    const text = document.body.innerText || ''
+    const tokens = (value) =>
+      (value.match(/[−+\-]?\d+(?:[.,]\d+)?\s*%/g) || []).map((token) =>
+        token.replace(/\s+/g, '').replace(/^[−+\-]/, '')
+      )
+    const duplicates = []
+    for (const card of document.querySelectorAll('[data-card="true"]')) {
+      const chip = card.querySelector('.chip-delta')
+      const note = card.querySelector('.card__price-note')
+      if (!chip || !note) continue
+      const chipTokens = tokens(chip.textContent || '')
+      const noteTokens = tokens(note.textContent || '')
+      const shared = chipTokens.filter((token) => noteTokens.includes(token))
+      if (shared.length) {
+        duplicates.push({
+          chip: (chip.textContent || '').trim(),
+          note: (note.textContent || '').trim(),
+          shared,
+        })
+      }
+    }
+    return { duplicates, hasDescuento: /descuento/i.test(text) }
+  })
+}
+
 /* ------------------------------------------------------------------ */
 /* Datasets sintéticos                                                */
 /* ------------------------------------------------------------------ */
@@ -561,6 +615,72 @@ function buildTwoDays() {
       withPrice: products.length,
       median: index === 0 ? 1249 : 1219,
       drops: index === 0 ? 0 : 3,
+    })),
+    totals: {
+      entries: products.length,
+      active: products.length,
+      discontinued: 0,
+      withPrice: products.length,
+      withPvpr: products.length,
+    },
+  }
+  return { products, history, meta, focus: products[0].sku }
+}
+
+function buildFourDays() {
+  const dates = ['2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27']
+  const series = [
+    [1049, 1049, 1029, 1039],
+    [899, 899, 879, 889],
+    [1499, 1499, 1469, 1489],
+  ]
+  const products = series.map((values, index) => {
+    const current = values[values.length - 1]
+    const previous = values[values.length - 2]
+    const delta = current - previous
+    const pct = previous ? (delta / previous) * 100 : null
+    return synthProduct({
+      sku: `SYN4-${index + 1}`,
+      name: `PC Sintético cuatro días ${index + 1}`,
+      shortName: `Cuatro días ${index + 1}`,
+      currentPrice: current,
+      pvpr: Math.round(Math.max(...values) * 1.15),
+      prevPrice: previous,
+      prevDate: dates[dates.length - 2],
+      deltaAbs: delta,
+      deltaPct: pct,
+      previousPrice: previous,
+      recentChangePct: pct,
+      recentDropPct: delta < 0 ? Math.abs(pct) : null,
+      minPriceHistorico: Math.min(...values),
+      maxPriceHistorico: Math.max(...values),
+      firstPrice: values[0],
+      lastPrice: current,
+      totalRegistros: values.length,
+      numDiasHistorial: values.length,
+      firstSeen: dates[0],
+      lastSeen: dates[dates.length - 1],
+      lastUpdated: `${dates[dates.length - 1]} 08:00:41`,
+      sparkline: values,
+    })
+  })
+  const history = Object.fromEntries(
+    products.map((product, index) => [
+      product.sku,
+      dates.map((date, day) => [date, series[index][day]]),
+    ])
+  )
+  const meta = {
+    generatedAt: `${dates[dates.length - 1]}T08:00:41Z`,
+    lastScrape: dates[dates.length - 1],
+    lastScrapeTime: '08:00:41',
+    scrapes: dates.map((date, index) => ({
+      date,
+      time: '08:00:41',
+      skus: products.length,
+      withPrice: products.length,
+      median: [1099, 1099, 1079, 1089][index],
+      drops: index === 0 ? 0 : index === 2 ? 3 : 0,
     })),
     totals: {
       entries: products.length,
@@ -876,6 +996,8 @@ async function checkRealData(browser, base) {
       /Instrument Serif/.test((await measure(page)).fonts.h1 || ''),
       (await measure(page)).fonts.h1 || ''
     )
+    const homePvpr = await pvprTextIssues(page)
+    check(`Home ${viewport.name} · sin menciones a "descuento"`, !homePvpr.hasDescuento)
 
     // Catálogo
     errors.length = 0
@@ -903,6 +1025,22 @@ async function checkRealData(browser, base) {
     if (catalog.card && width >= 640) {
       check(`Catálogo ${viewport.name} · tarjeta ≥260px`, catalog.card.width >= 260, `${catalog.card.width}px`)
     }
+    const titleRows = await cardTitleRowIssues(page)
+    check(
+      `Catálogo ${viewport.name} · títulos alineados por fila`,
+      titleRows.every((row) => row.spread <= 1),
+      JSON.stringify(titleRows.slice(0, 2))
+    )
+    const catalogPvpr = await pvprTextIssues(page)
+    check(
+      `Catálogo ${viewport.name} · sin chip de PVPR duplicado`,
+      catalogPvpr.duplicates.length === 0,
+      JSON.stringify(catalogPvpr.duplicates.slice(0, 2))
+    )
+    check(
+      `Catálogo ${viewport.name} · sin menciones a "descuento"`,
+      !catalogPvpr.hasDescuento
+    )
 
     // Producto
     errors.length = 0
@@ -915,6 +1053,11 @@ async function checkRealData(browser, base) {
       return el ? getComputedStyle(el).fontFamily : ''
     })
     check(`Producto ${viewport.name} · h1 Geist`, /Geist/.test(productFont), productFont)
+    const productPvpr = await pvprTextIssues(page)
+    check(
+      `Producto ${viewport.name} · sin menciones a "descuento"`,
+      !productPvpr.hasDescuento
+    )
 
     // Favoritos vacío
     errors.length = 0
@@ -1098,9 +1241,12 @@ async function checkSynthetic(browser, dataset, name, expectations) {
           const box = el.getBoundingClientRect()
           return { text: (el.textContent || '').trim(), height: Math.round(box.height) }
         })
+        const days = Math.round(
+          (Date.now() - Date.parse(`${dataset.meta.lastScrape}T00:00:00Z`)) / 86_400_000
+        )
         check(
           `Sintético ${name} · franja de datos obsoletos`,
-          Boolean(strip) && /hace 8 días/.test(strip.text) && Math.abs(strip.height - 36) <= 1,
+          Boolean(strip) && strip.text.includes(`hace ${days} días`) && Math.abs(strip.height - 37) <= 1,
           strip ? `${strip.text} · ${strip.height}px` : 'ausente'
         )
       }
@@ -1112,6 +1258,39 @@ async function checkSynthetic(browser, dataset, name, expectations) {
     await go(page, `${base}#/product/${encodeURIComponent(dataset.focus)}`, '.product-head')
     const chart = await chartMetrics(page)
     checkChart(`Sintético ${name}`, chart, expectations.chart || {})
+    if (expectations.priceAxis) {
+      const entries = dataset.history[dataset.focus] || []
+      const maxPrice = Math.max(...entries.map((entry) => entry[1]))
+      const info = await page.evaluate(() => {
+        const svg = document.querySelector('.chart__svg')
+        return {
+          axisMax: Number(svg ? svg.getAttribute('data-axis-max') : NaN),
+          top: Number(svg ? svg.getAttribute('data-plot-top') : NaN),
+          bottom: Number(svg ? svg.getAttribute('data-plot-bottom') : NaN),
+          dots: [...document.querySelectorAll('.chart__dot')].map((dot) =>
+            Number(dot.getAttribute('cy'))
+          ),
+          pvpr: Boolean(document.querySelector('.chart__pvpr')),
+        }
+      })
+      const inner = info.bottom - info.top
+      const low = info.top + inner * 0.2
+      const high = info.top + inner * 0.8
+      check(
+        `Sintético ${name} · eje Y ≤ 1,1 × máximo observado`,
+        Number.isFinite(info.axisMax) && info.axisMax <= maxPrice * 1.1 + 0.5,
+        `${info.axisMax} ≤ ${(maxPrice * 1.1).toFixed(1)}`
+      )
+      check(
+        `Sintético ${name} · línea entre 20 % y 80 % del área`,
+        info.dots.length > 0 &&
+          info.dots.every((value) => value >= low - 0.5 && value <= high + 0.5),
+        `${info.dots.map((value) => value.toFixed(1)).join(', ')} en [${low.toFixed(
+          1
+        )}, ${high.toFixed(1)}]`
+      )
+      check(`Sintético ${name} · PVPR oculto por defecto`, !info.pvpr)
+    }
     if (expectations.singlePoint) {
       check(
         `Sintético ${name} · texto de 1 día`,
@@ -1185,6 +1364,10 @@ try {
     chart: { expectFuture: false, expectGap: false },
   })
   await checkSynthetic(browser, buildTwoDays(), '2 días', {
+    chart: { expectFuture: true, expectGap: false },
+  })
+  await checkSynthetic(browser, buildFourDays(), '4 días', {
+    priceAxis: true,
     chart: { expectFuture: true, expectGap: false },
   })
   await checkSynthetic(browser, buildThirtyDays(), '31 días', {

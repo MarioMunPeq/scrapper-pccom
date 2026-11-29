@@ -33,32 +33,29 @@ function candidateSteps(span: number): number[] {
 }
 
 /**
- * Dominio con 4 % de margen por lado y rango mínimo del 2 % del valor medio
- * (o 20 € si la serie es plana). Ticks agradables 1/2/2,5/5 × 10^k, entre 4 y 6.
+ * Dominio del eje Y a partir SOLO del precio: 4 % del valor por arriba y por
+ * abajo (2 % por lado si la serie es plana). Ticks agradables 1/2/2,5/5 × 10^k,
+ * entre 4 y 6. El mínimo dibujado queda siempre por encima del borde inferior.
  */
 export function buildAxis(values: number[]): Axis {
   const clean = values.filter((value) => Number.isFinite(value))
   if (!clean.length) return { min: 0, max: 1, ticks: [0, 0.25, 0.5, 0.75, 1] }
 
-  let lo = Math.min(...clean)
-  let hi = Math.max(...clean)
-  const mean = (lo + hi) / 2
-  const minRange = Math.max(20, Math.abs(mean) * 0.02)
-  if (hi - lo < minRange) {
-    lo = mean - minRange / 2
-    hi = mean + minRange / 2
-  }
-  const pad = (hi - lo) * 0.04
-  lo -= pad
-  hi += pad
+  const lo = Math.min(...clean)
+  const hi = Math.max(...clean)
+  const flat = hi - lo < 0.005
+  const mid = (lo + hi) / 2
+  const pad = flat ? Math.max(1, Math.abs(mid) * 0.02) : Math.max(1, Math.abs(mid) * 0.04)
+  const min = lo - pad
+  const max = hi + pad
 
-  const steps = candidateSteps(hi - lo)
+  const steps = candidateSteps(max - min)
   let best: { ticks: number[]; step: number } | null = null
   let fallback: { ticks: number[]; step: number; distance: number } | null = null
 
   for (const step of steps) {
-    const start = Math.ceil(lo / step) * step
-    const end = Math.floor(hi / step) * step
+    const start = Math.ceil(min / step) * step
+    const end = Math.floor(max / step) * step
     if (end < start) continue
     const ticks: number[] = []
     for (let value = start; value <= end + step / 2; value += step) {
@@ -77,11 +74,11 @@ export function buildAxis(values: number[]): Axis {
 
   const chosen = best || fallback
   if (!chosen) {
-    const start = Math.ceil(lo)
-    const end = Math.floor(hi)
-    return { min: lo, max: hi, ticks: [start, end] }
+    const start = Math.ceil(min)
+    const end = Math.floor(max)
+    return { min, max, ticks: [start, end] }
   }
-  return { min: lo, max: hi, ticks: chosen.ticks }
+  return { min, max, ticks: chosen.ticks }
 }
 
 /** Etiqueta del eje Y: euros completos sin decimales ("2.480 €"). */

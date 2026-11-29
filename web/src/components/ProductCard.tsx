@@ -1,7 +1,12 @@
 import { ArrowUpRight, Star } from 'lucide-react'
 import Sparkline from './Sparkline'
-import ChipDelta from './ChipDelta'
-import { formatDayMonth, formatPctAbs, formatPrice, formatPrice2, plural } from '../lib/format'
+import {
+  formatDayMonth,
+  formatDayMonthNumeric,
+  formatPct,
+  formatPrice,
+  formatSignedPct,
+} from '../lib/format'
 import { isAtHistoricalMin, type Product } from '../lib/data'
 import { productHref } from '../lib/router'
 
@@ -31,37 +36,59 @@ export default function ProductCard({
       : product.currentPrice !== null
         ? [product.currentPrice]
         : []
+  const trend =
+    sparkValues.length > 1 && sparkValues[sparkValues.length - 1] < sparkValues[0]
+      ? 'is-down'
+      : sparkValues.length > 1 && sparkValues[sparkValues.length - 1] > sparkValues[0]
+        ? 'is-up'
+        : 'is-flat'
   const recentPct = product.deltaPct
-  const showDiscount = (recentPct === null || recentPct === 0) && (product.discountPvpr ?? 0) > 0
+  const hasRecent = recentPct !== null && recentPct !== 0
+  const prevLabel = product.prevDate ? formatDayMonthNumeric(product.prevDate) : null
+  const hasBadge = product.isNew || atMin || product.isDiscontinued
+  const recentClass = recentPct !== null && recentPct < 0 ? 'is-down' : 'is-up'
 
   return (
     <article className="card" data-card="true" data-sku={product.sku}>
       <div className="card__top">
         <span className="card__brand">{brand}</span>
-        <button
-          type="button"
-          className={`card__fav${isFavorite ? ' is-on' : ''}`}
-          aria-pressed={isFavorite}
-          aria-label={isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
-          onClick={(event) => {
-            event.preventDefault()
-            event.stopPropagation()
-            onToggleFavorite(product.sku)
-          }}
-        >
-          <Star size={16} strokeWidth={1.6} fill={isFavorite ? 'currentColor' : 'none'} />
-        </button>
+        <div className="card__top-right">
+          {hasBadge && (
+            <div className="card__badges">
+              {product.isNew && (
+                <span className="badge badge--new" data-micro="true">
+                  Nuevo
+                </span>
+              )}
+              {atMin && (
+                <span className="badge badge--min" data-micro="true">
+                  Mín. histórico
+                </span>
+              )}
+              {product.isDiscontinued && (
+                <span className="badge badge--gone" data-micro="true">
+                  Descatalogado
+                </span>
+              )}
+            </div>
+          )}
+          <button
+            type="button"
+            className={`card__fav${isFavorite ? ' is-on' : ''}`}
+            aria-pressed={isFavorite}
+            aria-label={isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
+            onClick={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              onToggleFavorite(product.sku)
+            }}
+          >
+            <Star size={16} strokeWidth={1.6} fill={isFavorite ? 'currentColor' : 'none'} />
+          </button>
+        </div>
       </div>
 
-      {(product.isNew || atMin || product.isDiscontinued) && (
-        <div className="card__badges">
-          {product.isNew && <span className="badge badge--new" data-micro="true">Nuevo</span>}
-          {atMin && <span className="badge badge--min" data-micro="true">Mín. histórico</span>}
-          {product.isDiscontinued && <span className="badge badge--gone" data-micro="true">Descatalogado</span>}
-        </div>
-      )}
-
-      <h3 className="card__title">
+      <h3 className="card__title" title={product.name}>
         <a href={productHref(product.sku)} onClick={onOpen}>
           {product.shortName}
         </a>
@@ -77,31 +104,17 @@ export default function ProductCard({
         </div>
       )}
 
-      <div className="card__spark" aria-hidden="true">
-        <Sparkline
-          values={sparkValues}
-          className={
-            sparkValues.length > 1 && sparkValues[sparkValues.length - 1] < sparkValues[0]
-              ? 'is-down'
-              : sparkValues.length > 1 && sparkValues[sparkValues.length - 1] > sparkValues[0]
-                ? 'is-up'
-                : 'is-flat'
-          }
-        />
-        <span className="card__spark-note">
-          {product.numDiasHistorial} {plural(product.numDiasHistorial, 'día', 'días')}
-        </span>
-      </div>
-
       <div className="card__price-row">
         <div className="card__price-block">
-          <span className="card__price">{formatPrice2(product.currentPrice)}</span>
+          <span className="card__price">{formatPrice(product.currentPrice)}</span>
           <span className="card__price-note">
             {product.pvpr !== null ? (
               <>
                 <span className="card__pvpr">PVPR {formatPrice(product.pvpr)}</span>
                 {product.discountPvpr !== null && product.discountPvpr > 0 && (
-                  <span>−{formatPctAbs(product.discountPvpr)}</span>
+                  <span className="card__pvpr-pct">
+                    · {formatPct(-product.discountPvpr)}
+                  </span>
                 )}
               </>
             ) : (
@@ -109,11 +122,14 @@ export default function ProductCard({
             )}
           </span>
         </div>
-        {showDiscount ? (
-          <ChipDelta pct={-(product.discountPvpr ?? 0)} title="Descuento frente al PVPR" />
-        ) : recentPct !== null && recentPct !== 0 ? (
-          <ChipDelta pct={recentPct} abs={product.deltaAbs} title="Variación en el último scrape" />
-        ) : null}
+        <div className="card__spark">
+          <Sparkline values={sparkValues} className={trend} />
+          {hasRecent && prevLabel && (
+            <span className={`card__spark-note ${recentClass}`}>
+              vs {prevLabel} {formatSignedPct(recentPct)}
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="card__foot">
@@ -124,7 +140,18 @@ export default function ProductCard({
               : 'Descatalogado'
             : product.availabilityShort || 'Disponibilidad sin dato'}
         </span>
-        <ArrowUpRight className="card__arrow" size={16} strokeWidth={1.5} aria-hidden="true" />
+        {product.url && (
+          <a
+            className="card__external"
+            href={product.url}
+            target="_blank"
+            rel="noreferrer noopener"
+            aria-label={`Ver ${product.name} en PcComponentes`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <ArrowUpRight size={16} strokeWidth={1.5} aria-hidden="true" />
+          </a>
+        )}
       </div>
     </article>
   )

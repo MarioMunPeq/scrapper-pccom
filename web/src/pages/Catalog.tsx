@@ -97,7 +97,6 @@ export default function Catalog({
   }, [page, totalPages, onPageChange])
 
   const activeMeta = products.filter((product) => !product.isDiscontinued)
-  const withPrice = activeMeta.filter((product) => product.currentPrice !== null).length
 
   const chips: { key: string; label: string; remove: () => void }[] = []
   if (filters.search.trim()) {
@@ -138,7 +137,7 @@ export default function Catalog({
     }
   }
   const switches: { key: keyof Filters; label: string }[] = [
-    { key: 'onlyDiscount', label: 'Con descuento' },
+    { key: 'onlyDiscount', label: 'Bajo el PVPR' },
     { key: 'onlyMin', label: 'Mínimo histórico' },
     { key: 'onlyRecentDrop', label: 'Bajada reciente' },
     { key: 'onlyFavorites', label: 'Solo favoritos' },
@@ -164,32 +163,21 @@ export default function Catalog({
     <div className="page catalog">
       <div className="container">
         <header className="catalog-head">
-          <div>
-            <p className="eyebrow">
-              <span className="eyebrow__dot" aria-hidden="true" />
-              Catálogo · {formatNumber(activeMeta.length)} PCs
-            </p>
+          <div className="catalog-head__main">
+            <div className="catalog-head__eyebrow">
+              <p className="eyebrow">
+                <span className="eyebrow__dot" aria-hidden="true" />
+                Catálogo · {formatNumber(activeMeta.length)} PCs
+              </p>
+              <span className="catalog-head__capture">
+                Última captura {meta.lastScrape ? formatDayMonth(meta.lastScrape) : '—'}
+              </span>
+            </div>
             <h1>El catálogo completo.</h1>
             <p className="catalog-head__note">
               Precios finales con IVA, ordenados por lo que de verdad ha cambiado. Filtra por
-              hardware, precio o descuento.
+              hardware, precio o diferencia frente al PVPR.
             </p>
-          </div>
-          <div className="catalog-head__meta">
-            <div>
-              <span className="catalog-meta__key">PCs activos</span>
-              <span className="catalog-meta__value">{formatNumber(activeMeta.length)}</span>
-            </div>
-            <div>
-              <span className="catalog-meta__key">Con precio</span>
-              <span className="catalog-meta__value">{formatNumber(withPrice)}</span>
-            </div>
-            <div>
-              <span className="catalog-meta__key">Última captura</span>
-              <span className="catalog-meta__value">
-                {meta.lastScrape ? formatDayMonth(meta.lastScrape) : '—'}
-              </span>
-            </div>
           </div>
         </header>
 

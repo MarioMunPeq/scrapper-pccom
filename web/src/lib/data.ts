@@ -87,7 +87,7 @@ export const SORT_LABELS: Record<SortKey, string> = {
   'recent-rise': 'Mayor subida reciente',
   'price-asc': 'Precio: menor a mayor',
   'price-desc': 'Precio: mayor a menor',
-  'pvpr-discount': 'Mayor descuento vs PVPR',
+  'pvpr-discount': 'Mayor diferencia vs PVPR',
   'near-min': 'Más cerca del mínimo histórico',
   name: 'Nombre A–Z',
 }

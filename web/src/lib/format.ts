@@ -30,14 +30,24 @@ export const NBSP = '\u00a0'
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 const WEEKDAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
 
-export function formatPrice(value: number | null | undefined): string {
+export type PriceMode = 'smart' | 'detalle'
+
+/**
+ * "smart": sin decimales si los céntimos son 0, con dos si no ("1.789 €", "2.048,25 €").
+ * "detalle": siempre dos decimales (precio grande de la ficha).
+ */
+export function formatPrice(
+  value: number | null | undefined,
+  mode: PriceMode = 'smart'
+): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
-  return euro0.format(value)
+  if (mode === 'detalle') return euro2.format(value)
+  const cents = Math.round(value * 100)
+  return cents % 100 === 0 ? euro0.format(cents / 100) : euro2.format(value)
 }
 
 export function formatPrice2(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
-  return euro2.format(value)
+  return formatPrice(value, 'detalle')
 }
 
 export function formatNumber(value: number | null | undefined): string {
@@ -45,10 +55,14 @@ export function formatNumber(value: number | null | undefined): string {
   return whole.format(value)
 }
 
-export function formatSignedPrice(value: number | null | undefined, decimals = 0): string {
+export function formatSignedPrice(
+  value: number | null | undefined,
+  mode: PriceMode | 0 | 2 = 'smart'
+): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
   const sign = value > 0 ? '+' : value < 0 ? MINUS : ''
-  return `${sign}${decimals === 2 ? euro2.format(Math.abs(value)) : euro0.format(Math.abs(value))}`
+  const resolved: PriceMode = mode === 2 ? 'detalle' : mode === 0 ? 'smart' : mode
+  return `${sign}${formatPrice(Math.abs(value), resolved)}`
 }
 
 /** "−4,6 %" con menos U+2212 y espacio fino antes del símbolo. */
@@ -109,6 +123,13 @@ export function formatDayMonth(iso: string | null | undefined): string {
   const p = parseISO(iso)
   if (!p) return '—'
   return `${p.d} ${MONTHS[p.m - 1]}`
+}
+
+/** "26/11" */
+export function formatDayMonthNumeric(iso: string | null | undefined): string {
+  const p = parseISO(iso)
+  if (!p) return '—'
+  return `${String(p.d).padStart(2, '0')}/${String(p.m).padStart(2, '0')}`
 }
 
 /** "jue 26 nov 2026" */

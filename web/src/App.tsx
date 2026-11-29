@@ -262,9 +262,13 @@ export default function App() {
         <Product
           product={selected}
           series={series}
+          products={products}
+          favorites={favorites}
           isFavorite={route.sku ? favorites.has(route.sku) : false}
           backLabel={backLabel}
           onToggleFavorite={() => route.sku && toggleFavorite(route.sku)}
+          onToggleFavoriteProduct={toggleFavorite}
+          onOpenProduct={openProduct}
           onBack={backFromProduct}
         />
       )

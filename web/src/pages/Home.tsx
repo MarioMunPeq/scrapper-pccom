@@ -12,8 +12,8 @@ import {
   formatNumber,
   formatPct,
   formatPrice,
-  formatPrice2,
   formatPriceRange,
+  formatSignedPrice,
 } from '../lib/format'
 import { catalogHref, HREFS, productHref } from '../lib/router'
 import { MILESTONES } from '../lib/milestones'
@@ -77,13 +77,18 @@ function MovementRow({
               : 'Primera observación'
             : formatPrice(product.prevPrice)}
         </span>
-        <span className="movement__new">{formatPrice2(product.currentPrice)}</span>
+        <span className="movement__new">{formatPrice(product.currentPrice)}</span>
       </span>
       <span className="movement__chip">
         {isNew ? (
           <span className="badge badge--new" data-micro="true">Nuevo</span>
         ) : (
-          <ChipDelta pct={product.deltaPct} abs={product.deltaAbs} />
+          <>
+            <ChipDelta pct={product.deltaPct} abs={product.deltaAbs} />
+            {product.deltaAbs !== null && product.deltaAbs !== 0 && (
+              <span className="movement__delta">{formatSignedPrice(product.deltaAbs)}</span>
+            )}
+          </>
         )}
       </span>
     </a>
@@ -172,8 +177,8 @@ export default function Home({ products, meta, onOpenProduct }: HomeProps) {
               </span>
             </h1>
             <p className="hero__lead">
-              Histórico propio de precios de ordenadores de sobremesa. Sin descuentos
-              inventados: cada cifra sale de un scrape diario y se puede comprobar en el
+              Histórico propio de precios de ordenadores de sobremesa. Sin rebajas
+              inventadas: cada cifra sale de un scrape diario y se puede comprobar en el
               histórico de cada producto.
             </p>
             <div className="hero__actions">
@@ -239,7 +244,7 @@ export default function Home({ products, meta, onOpenProduct }: HomeProps) {
                 <strong className="hero-panel__figure">{formatPrice(stats.maxPrice)}</strong>
               </div>
               <div>
-                <span className="hero-panel__key">Con descuento</span>
+                <span className="hero-panel__key">Bajo el PVPR</span>
                 <strong className="hero-panel__figure">
                   {formatNumber(stats.withDiscount)}
                   <small>{formatPct(stats.discountShare)}</small>

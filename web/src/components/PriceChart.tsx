@@ -35,6 +35,8 @@ interface PriceChartProps {
   height?: number
   chartLabel?: string
   emptyLabel?: string
+  /** Días de zona futura tras el último scrape (7 en la ficha, 14 en la portada). */
+  futureDays?: number
 }
 
 interface HoverState {
@@ -107,6 +109,7 @@ export default function PriceChart({
   height = 320,
   chartLabel = 'Evolución del precio',
   emptyLabel = 'Sin datos de precio todavía',
+  futureDays = 14,
 }: PriceChartProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
@@ -143,8 +146,8 @@ export default function PriceChart({
 
   const layout = useMemo(() => {
     const margin = isMobile
-      ? { top: 24, right: 12, bottom: 36, left: 48 }
-      : { top: 24, right: 24, bottom: 36, left: 64 }
+      ? { top: 40, right: 12, bottom: 36, left: 48 }
+      : { top: 40, right: 24, bottom: 36, left: 64 }
     const innerW = Math.max(10, width - margin.left - margin.right)
     const innerH = Math.max(40, height - margin.top - margin.bottom)
 
@@ -184,9 +187,11 @@ export default function PriceChart({
     const single = series.length === 1
     const future = !single && dataSpan < 30
     const domainStart = single ? dataStart - 1 : dataStart
-    const domainEnd = single ? dataStart + 1 : future ? dataEnd + 14 : dataEnd
+    const domainEnd = single ? dataStart + 1 : future ? dataEnd + futureDays : dataEnd
     const span = Math.max(1, domainEnd - domainStart)
 
+    // El dominio del eje Y usa SOLO el precio. El PVPR solo entra si se pide
+    // explícitamente (switch de la cabecera del gráfico).
     const values = series.map((point) => point.value)
     if (pvpr !== null && Number.isFinite(pvpr) && pvpr > 0) values.push(pvpr)
     const axis = buildAxis(values)
@@ -238,17 +243,27 @@ export default function PriceChart({
         ? { x: x(dataEnd), y: margin.top, width: x(domainEnd) - x(dataEnd), height: innerH }
         : null
 
-    const milestoneLayout: { x: number; y: number; label: string; width: number }[] = []
+    // Etiquetas de hitos en una franja reservada de 28px SOBRE el área del
+    // gráfico. Nunca pisan la rejilla ni la etiqueta de zona futura.
+    const milestoneLayout: { x: number; labelX: number; y: number; label: string; width: number }[] = []
     let lastRight = -Infinity
     for (const milestone of milestones) {
       const day = dayNumber(milestone.date)
       if (!Number.isFinite(day) || day < domainStart || day > domainEnd) continue
       const px = x(day)
       const labelWidth = Math.max(56, milestone.label.length * 6 + 16)
-      let labelY = margin.top + 2
-      if (px - labelWidth / 2 < lastRight + 80) labelY += 24
-      lastRight = px + labelWidth / 2
-      milestoneLayout.push({ x: px, y: labelY, label: milestone.label, width: labelWidth })
+      let left = px - labelWidth / 2
+      if (left < lastRight + 8) left = lastRight + 8
+      if (left + labelWidth > margin.left + innerW) left = margin.left + innerW - labelWidth
+      if (left < margin.left) left = margin.left
+      lastRight = left + labelWidth
+      milestoneLayout.push({
+        x: px,
+        labelX: left + labelWidth / 2,
+        y: 14,
+        label: milestone.label,
+        width: labelWidth,
+      })
     }
 
     const barMax = bars.reduce((max, bar) => Math.max(max, bar.value), 0)
@@ -395,6 +410,10 @@ export default function PriceChart({
         role="img"
         aria-label={ariaSummary}
         tabIndex={0}
+        data-plot-top={layout.top}
+        data-plot-bottom={layout.bottom}
+        data-axis-min={layout.axis.min}
+        data-axis-max={layout.axis.max}
         onPointerMove={(event) => hoverFromPointer(event.clientX, event.clientY)}
         onPointerDown={(event) => {
           hoverFromPointer(event.clientX, event.clientY)
@@ -434,9 +453,10 @@ export default function PriceChart({
                 />
                 <text
                   x={layout.futureRect.x + 8}
-                  y={layout.futureRect.y + 48}
+                  y={layout.futureRect.y + 16}
                   className="chart__future-label"
                   data-micro="true"
+                  style={{ display: layout.futureRect.width >= 120 ? undefined : 'none' }}
                 >
                   SIN DATOS AÚN
                 </text>
@@ -457,17 +477,18 @@ export default function PriceChart({
                 ) : (
                   <>
                     <rect
-                      x={marker.x - marker.width / 2}
-                      y={marker.y - 12}
+                      x={marker.labelX - marker.width / 2}
+                      y={marker.y - 10}
                       width={marker.width}
                       height="20"
                       rx="6"
                       className="chart__milestone-label-bg"
                     />
                     <text
-                      x={marker.x}
-                      y={marker.y + 2}
+                      x={marker.labelX}
+                      y={marker.y}
                       textAnchor="middle"
+                      dominantBaseline="middle"
                       className="chart__milestone-label"
                       data-micro="true"
                     >

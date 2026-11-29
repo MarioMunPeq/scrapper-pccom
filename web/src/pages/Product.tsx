@@ -1,16 +1,17 @@
+import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, Info, Star } from 'lucide-react'
 import PriceChart from '../components/PriceChart'
 import ChipDelta from '../components/ChipDelta'
+import ProductCard from '../components/ProductCard'
 import type { Product as ProductModel } from '../lib/data'
 import { isAtHistoricalMin } from '../lib/data'
 import {
   formatDate,
-  formatDateTime,
   formatDayMonth,
+  formatNumber,
   formatPct,
-  formatPctAbs,
   formatPrice,
-  formatPrice2,
+  formatSignedPrice,
   plural,
 } from '../lib/format'
 import { HREFS } from '../lib/router'
@@ -19,20 +20,35 @@ import { MILESTONES } from '../lib/milestones'
 interface ProductProps {
   product: ProductModel | null
   series: [string, number][]
+  products: ProductModel[]
+  favorites: Set<string>
   isFavorite: boolean
   backLabel: string
   onToggleFavorite: () => void
+  onToggleFavoriteProduct: (sku: string) => void
+  onOpenProduct: (sku: string) => void
   onBack: () => void
 }
 
 export default function Product({
   product,
   series,
+  products,
+  favorites,
   isFavorite,
   backLabel,
   onToggleFavorite,
+  onToggleFavoriteProduct,
+  onOpenProduct,
   onBack,
 }: ProductProps) {
+  const [showPvpr, setShowPvpr] = useState(false)
+  const sku = product?.sku ?? ''
+
+  useEffect(() => {
+    setShowPvpr(false)
+  }, [sku])
+
   if (!product) {
     return (
       <div className="page">
@@ -66,11 +82,41 @@ export default function Product({
         ? [[product.lastSeen, product.currentPrice]]
         : []
   const atMin = isAtHistoricalMin(product)
-  const specs = [
-    product.attributes.cpu,
-    product.attributes.ram,
-    product.attributes.ssd,
-  ].filter(Boolean)
+  const priceText = formatPrice(product.currentPrice, 'detalle')
+  const comma = priceText.lastIndexOf(',')
+  const priceInt = comma >= 0 ? priceText.slice(0, comma) : priceText
+  const priceDec = comma >= 0 ? priceText.slice(comma) : ''
+  const totalAbs =
+    product.firstPrice !== null && product.currentPrice !== null
+      ? product.currentPrice - product.firstPrice
+      : null
+  const totalPct =
+    totalAbs !== null && product.firstPrice ? (totalAbs / product.firstPrice) * 100 : null
+
+  const ordered = [...points].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+  const historyRows = ordered
+    .map(([date, value], index) => {
+      const previous = index > 0 ? ordered[index - 1][1] : null
+      const pct = previous !== null && previous !== 0 ? ((value - previous) / previous) * 100 : null
+      return { date, value, pct }
+    })
+    .reverse()
+
+  const price = product.currentPrice
+  const candidates = products
+    .filter((item) => item.sku !== product.sku && !item.isDiscontinued && item.currentPrice !== null)
+    .map((item) => ({
+      product: item,
+      score:
+        (item.cpuFamily === product.cpuFamily ? 3 : 0) +
+        (item.attributes.marca === product.attributes.marca ? 1 : 0),
+      diff: price !== null ? Math.abs((item.currentPrice as number) - price) : 0,
+    }))
+  const preferred = candidates.filter((item) => item.score > 0)
+  const similar = (preferred.length ? preferred : candidates)
+    .sort((a, b) => b.score - a.score || a.diff - b.diff)
+    .slice(0, 3)
+    .map((item) => item.product)
 
   return (
     <div className="page product">
@@ -91,15 +137,6 @@ export default function Product({
               {product.isDiscontinued && <span className="badge badge--gone" data-micro="true">Descatalogado</span>}
             </div>
             <h1>{product.name}</h1>
-            {specs.length > 0 && (
-              <div className="product-head__specs">
-                {specs.map((spec) => (
-                  <span className="chip-spec" key={spec}>
-                    {spec}
-                  </span>
-                ))}
-              </div>
-            )}
             <p className="product-head__availability">
               <Info size={14} strokeWidth={1.7} aria-hidden="true" />
               {product.isDiscontinued
@@ -116,16 +153,18 @@ export default function Product({
             <span className="product-price__label">
               {product.isDiscontinued ? 'Último precio observado' : 'Precio actual'}
             </span>
-            <strong className="product-price__value">{formatPrice2(product.currentPrice)}</strong>
+            <strong className="product-price__value">
+              <span className="product-price__int">{priceInt}</span>
+              {priceDec && <span className="product-price__dec">{priceDec}</span>}
+            </strong>
             <div className="product-price__row">
               {product.pvpr !== null && (
-                <span className="product-price__pvpr">PVPR {formatPrice(product.pvpr)}</span>
+                <span className="product-price__pvpr">PVPR {formatPrice(product.pvpr, 'detalle')}</span>
               )}
-              {product.discountPvpr !== null && product.discountPvpr > 0 && (
-                <ChipDelta
-                  pct={-product.discountPvpr}
-                  title={`${formatPctAbs(product.discountPvpr)} frente al PVPR`}
-                />
+              {product.pvpr !== null && product.discountPvpr !== null && product.discountPvpr > 0 && (
+                <span className="product-price__discount">
+                  · {formatPct(-product.discountPvpr)}
+                </span>
               )}
               {product.deltaPct !== null && product.deltaPct !== 0 && (
                 <ChipDelta pct={product.deltaPct} abs={product.deltaAbs} />
@@ -175,21 +214,33 @@ export default function Product({
                       : ''}
                   </p>
                 </div>
-                <div className="legend" aria-hidden="true">
-                  <span className="legend__key">
-                    <span className="legend__swatch legend__swatch--line" /> Precio
-                  </span>
+                <div className="chart-panel__tools">
                   {product.pvpr !== null && (
-                    <span className="legend__key">
-                      <span className="legend__swatch legend__swatch--pvpr" /> PVPR
-                    </span>
+                    <button
+                      type="button"
+                      className="pvpr-switch"
+                      role="switch"
+                      aria-checked={showPvpr}
+                      onClick={() => setShowPvpr((current) => !current)}
+                    >
+                      <span>PVPR</span>
+                      <span className="switch" aria-checked={showPvpr} aria-hidden="true">
+                        <span className="switch__thumb" />
+                      </span>
+                    </button>
                   )}
+                  <div className="legend" aria-hidden="true">
+                    <span className="legend__key">
+                      <span className="legend__swatch legend__swatch--line" /> Precio
+                    </span>
+                  </div>
                 </div>
               </div>
               <PriceChart
                 points={points}
-                pvpr={product.pvpr}
+                pvpr={showPvpr ? product.pvpr : null}
                 milestones={MILESTONES}
+                futureDays={7}
                 height={380}
                 chartLabel={`Evolución del precio de ${product.shortName}`}
                 emptyLabel="Sin observaciones de precio"
@@ -210,21 +261,19 @@ export default function Product({
                 <span className="stat__note">Precio más alto observado</span>
               </div>
               <div className="stat">
-                <span className="stat__key">Primera observación</span>
+                <span className="stat__key">Variación total</span>
                 <span className="stat__value">
-                  {product.firstSeen ? formatDayMonth(product.firstSeen) : '—'}
+                  {totalAbs === null ? '—' : formatSignedPrice(totalAbs)}
                 </span>
                 <span className="stat__note">
-                  {product.firstPrice !== null ? formatPrice2(product.firstPrice) : 'Sin precio'}
+                  {totalPct === null ? 'Sin primer precio' : `${formatPct(totalPct)} desde el inicio`}
                 </span>
               </div>
               <div className="stat">
-                <span className="stat__key">Última observación</span>
-                <span className="stat__value">
-                  {product.lastSeen ? formatDayMonth(product.lastSeen) : '—'}
-                </span>
+                <span className="stat__key">Días observados</span>
+                <span className="stat__value">{formatNumber(product.numDiasHistorial)}</span>
                 <span className="stat__note">
-                  {product.lastUpdated ? formatDateTime(product.lastUpdated) : 'Sin fecha'}
+                  {product.firstSeen ? `desde ${formatDayMonth(product.firstSeen)}` : '—'}
                 </span>
               </div>
             </div>
@@ -234,39 +283,17 @@ export default function Product({
             <div className="facts">
               <div className="facts__head">
                 <h3>Ficha técnica</h3>
-                <span className="mono-label">SKU {product.sku}</span>
               </div>
               {[
                 ['Procesador', product.attributes.cpu || 'Sin dato'],
                 ['Memoria RAM', product.attributes.ram || 'Sin dato'],
                 ['Almacenamiento', product.attributes.ssd || 'Sin dato'],
                 ['Marca', product.attributes.marca || 'Sin dato'],
-                ['Familia CPU', product.cpuFamily],
                 [
                   'Disponibilidad',
                   product.isDiscontinued
                     ? 'Descatalogado'
                     : product.availabilityShort || 'Sin dato',
-                ],
-                [
-                  'Histórico',
-                  `${product.numDiasHistorial} ${
-                    product.numDiasHistorial === 1 ? 'día' : 'días'
-                  } · ${product.totalRegistros} ${
-                    product.totalRegistros === 1 ? 'registro' : 'registros'
-                  }`,
-                ],
-                ['Primera vez', product.firstSeen ? formatDate(product.firstSeen) : '—'],
-                ['Última vez', product.lastSeen ? formatDate(product.lastSeen) : '—'],
-                [
-                  'Variación total',
-                  product.firstPrice !== null &&
-                  product.currentPrice !== null &&
-                  product.firstPrice > 0
-                    ? formatPct(
-                        ((product.currentPrice - product.firstPrice) / product.firstPrice) * 100
-                      )
-                    : '—',
                 ],
               ].map(([key, value]) => (
                 <div className="facts__row" key={key}>
@@ -287,6 +314,74 @@ export default function Product({
             </div>
           </aside>
         </div>
+
+        <section className="detail-section" aria-labelledby="historial-title">
+          <div className="detail-section__head">
+            <h3 id="historial-title">Historial</h3>
+            <span className="mono-label">
+              {formatNumber(historyRows.length)}{' '}
+              {plural(historyRows.length, 'registro', 'registros')}
+            </span>
+          </div>
+          {historyRows.length > 0 ? (
+            <div className="history-table-wrap">
+              <table className="history-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Fecha</th>
+                    <th scope="col">Precio</th>
+                    <th scope="col">Variación</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {historyRows.map((row, index) => (
+                    <tr key={`${row.date}-${index}`}>
+                      <td>{formatDate(row.date)}</td>
+                      <td className="history-table__price">{formatPrice(row.value)}</td>
+                      <td>
+                        {row.pct === null ? (
+                          <span className="history-table__flat">—</span>
+                        ) : (
+                          <span
+                            className={`history-table__delta ${
+                              row.pct < 0 ? 'is-down' : row.pct > 0 ? 'is-up' : 'is-flat'
+                            }`}
+                          >
+                            {formatPct(row.pct)}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="detail-section__empty">
+              Todavía no hay observaciones de precio para este PC.
+            </p>
+          )}
+        </section>
+
+        {similar.length > 0 && (
+          <section className="detail-section" aria-labelledby="similares-title">
+            <div className="detail-section__head">
+              <h3 id="similares-title">PCs parecidos</h3>
+              <span className="mono-label">Mismo perfil de hardware</span>
+            </div>
+            <div className="product-grid product-grid--similar">
+              {similar.map((item) => (
+                <ProductCard
+                  key={item.sku}
+                  product={item}
+                  isFavorite={favorites.has(item.sku)}
+                  onToggleFavorite={onToggleFavoriteProduct}
+                  onOpen={() => onOpenProduct(item.sku)}
+                />
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     </div>
   )
