@@ -35,7 +35,7 @@ interface PriceChartProps {
   height?: number
   chartLabel?: string
   emptyLabel?: string
-  /** Días de zona futura tras el último scrape (7 en la ficha, 14 en la portada). */
+  /** Días de zona futura tras el último scrape (máximo 7). */
   futureDays?: number
 }
 
@@ -109,7 +109,7 @@ export default function PriceChart({
   height = 320,
   chartLabel = 'Evolución del precio',
   emptyLabel = 'Sin datos de precio todavía',
-  futureDays = 14,
+  futureDays = 7,
 }: PriceChartProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
@@ -412,6 +412,10 @@ export default function PriceChart({
         tabIndex={0}
         data-plot-top={layout.top}
         data-plot-bottom={layout.bottom}
+        data-plot-left={layout.left}
+        data-plot-right={layout.right}
+        data-domain-start={layout.domainStart}
+        data-domain-end={layout.domainEnd}
         data-axis-min={layout.axis.min}
         data-axis-max={layout.axis.max}
         onPointerMove={(event) => hoverFromPointer(event.clientX, event.clientY)}

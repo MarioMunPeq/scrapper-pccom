@@ -464,6 +464,111 @@ async function pvprTextIssues(page) {
   })
 }
 
+/** Auditoría de chips de variación y filas de movimientos. */
+async function movementAudit(page) {
+  return page.evaluate(() => {
+    const rows = [...document.querySelectorAll('.movement[data-delta-abs]')].map((el) => ({
+      abs: Number(el.getAttribute('data-delta-abs')),
+      pct: Number(el.getAttribute('data-delta-pct')),
+    }))
+    const tiny = rows.filter((row) => Math.abs(row.abs) < 1 || Math.abs(row.pct) < 0.05)
+    const chipsWithSinCambios = [...document.querySelectorAll('.chip-delta[data-delta-abs]')]
+      .filter((el) => Number(el.getAttribute('data-delta-abs')) !== 0)
+      .filter((el) => /Sin cambios/.test(el.textContent || ''))
+      .map((el) => (el.textContent || '').trim())
+    return { rows, tiny, chipsWithSinCambios }
+  })
+}
+
+/** El color del sparkline debe coincidir con el chip de su fila/tarjeta. */
+async function sparkColorAudit(page) {
+  return page.evaluate(() => {
+    const mismatches = []
+    const containers = [
+      ...document.querySelectorAll('.movement'),
+      ...document.querySelectorAll('[data-card="true"]'),
+    ]
+    for (const container of containers) {
+      const chip = container.querySelector('.chip-delta')
+      const spark = container.querySelector('.sparkline')
+      if (!chip || !spark) continue
+      const chipColor = getComputedStyle(chip).color
+      const sparkColor = getComputedStyle(spark).color
+      if (chipColor !== sparkColor) {
+        mismatches.push({
+          name: (container.querySelector('.movement__name, .card__title')?.textContent || '').trim().slice(0, 40),
+          chip: chipColor,
+          spark: sparkColor,
+        })
+      }
+    }
+    return mismatches
+  })
+}
+
+/** Rejilla de métricas del detalle: 2 columnas y sin elipsis/desbordes. */
+async function metricsAudit(page) {
+  return page.evaluate(() => {
+    const strip = document.querySelector('.stats-strip')
+    if (!strip) return { exists: false, columns: 0, issues: [] }
+    const columns = getComputedStyle(strip).gridTemplateColumns.split(' ').filter(Boolean).length
+    const issues = []
+    for (const cell of strip.querySelectorAll('.stat')) {
+      const targets = [
+        cell,
+        ...cell.querySelectorAll('.stat__key, .stat__value, .stat__note'),
+      ]
+      for (const el of targets) {
+        const style = getComputedStyle(el)
+        if (style.textOverflow === 'ellipsis') {
+          issues.push({ kind: 'ellipsis', cls: el.className })
+        }
+        if (el.scrollWidth > el.clientWidth + 1) {
+          issues.push({ kind: 'overflow', cls: el.className, scroll: el.scrollWidth, client: el.clientWidth })
+        }
+      }
+    }
+    return { exists: true, columns, issues }
+  })
+}
+
+/** Líneas de PVPR: importe tachado, palabra PVPR sin tachar. */
+async function pvprLineAudit(page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('.pvpr-line')]
+      .filter((line) => line.querySelector('.pvpr-line__amount'))
+      .map((line) => {
+        const label = line.querySelector('.pvpr-line__label')
+        const amount = line.querySelector('.pvpr-line__amount')
+        return {
+          text: (line.textContent || '').trim(),
+          labelStrike: label ? getComputedStyle(label).textDecorationLine.includes('line-through') : null,
+          amountStrike: amount
+            ? getComputedStyle(amount).textDecorationLine.includes('line-through')
+            : null,
+        }
+      })
+  )
+}
+
+/** Anchura de la zona futura expresada en días equivalentes. */
+async function futureZoneDays(page) {
+  return page.evaluate(() => {
+    const svg = document.querySelector('.chart__svg')
+    const rect = document.querySelector('.chart__future')
+    if (!svg || !rect) return null
+    const left = Number(svg.getAttribute('data-plot-left'))
+    const right = Number(svg.getAttribute('data-plot-right'))
+    const start = Number(svg.getAttribute('data-domain-start'))
+    const end = Number(svg.getAttribute('data-domain-end'))
+    const width = Number(rect.getAttribute('width'))
+    if (![left, right, start, end, width].every(Number.isFinite)) return null
+    if (end <= start || right <= left) return null
+    const pxPerDay = (right - left) / (end - start)
+    return pxPerDay > 0 ? width / pxPerDay : null
+  })
+}
+
 /* ------------------------------------------------------------------ */
 /* Datasets sintéticos                                                */
 /* ------------------------------------------------------------------ */
@@ -979,6 +1084,17 @@ async function checkRealData(browser, base) {
     (product) => !product.isDiscontinued && Array.isArray(history[product.sku]) && history[product.sku].length >= 2
   )
   const sku = withSeries ? withSeries.sku : prices[0].sku
+  const significantDrops = prices.filter(
+    (product) =>
+      !product.isDiscontinued &&
+      product.deltaAbs !== null &&
+      product.deltaPct !== null &&
+      Math.abs(product.deltaAbs) >= 1 &&
+      Math.abs(product.deltaPct) >= 0.05 &&
+      product.deltaAbs < 0
+  ).length
+  const expectedDefaultSort =
+    significantDrops >= 5 ? 'Mayor bajada reciente' : 'Precio: menor a mayor'
 
   for (const viewport of VIEWPORTS) {
     section(`Datos reales · ${viewport.name}`)
@@ -998,6 +1114,40 @@ async function checkRealData(browser, base) {
     )
     const homePvpr = await pvprTextIssues(page)
     check(`Home ${viewport.name} · sin menciones a "descuento"`, !homePvpr.hasDescuento)
+
+    const homeMovements = await movementAudit(page)
+    check(
+      `Home ${viewport.name} · movimientos con |Δ| ≥ 1 € y |Δ%| ≥ 0,05 %`,
+      homeMovements.tiny.length === 0,
+      JSON.stringify(homeMovements.tiny.slice(0, 3))
+    )
+    check(
+      `Home ${viewport.name} · ningún chip con Δ ≠ 0 dice "Sin cambios"`,
+      homeMovements.chipsWithSinCambios.length === 0,
+      homeMovements.chipsWithSinCambios.slice(0, 3).join(' | ')
+    )
+    const homeSpark = await sparkColorAudit(page)
+    check(
+      `Home ${viewport.name} · sparkline coincide con el chip`,
+      homeSpark.length === 0,
+      JSON.stringify(homeSpark.slice(0, 3))
+    )
+    const homeFuture = await futureZoneDays(page)
+    check(
+      `Home ${viewport.name} · zona futura ≤ 7,1 días`,
+      homeFuture !== null && homeFuture <= 7.1,
+      homeFuture === null ? 'sin zona futura' : `${homeFuture.toFixed(2)} días`
+    )
+    const homeRanges = await page.evaluate(() =>
+      [...document.querySelectorAll('.range-row__pct')]
+        .map((el) => (el.textContent || '').trim())
+        .filter((text) => /Sin cambios/.test(text))
+    )
+    check(
+      `Home ${viewport.name} · rangos sin "Sin cambios"`,
+      homeRanges.length === 0,
+      homeRanges.slice(0, 3).join(' | ')
+    )
 
     // Catálogo
     errors.length = 0
@@ -1041,6 +1191,33 @@ async function checkRealData(browser, base) {
       `Catálogo ${viewport.name} · sin menciones a "descuento"`,
       !catalogPvpr.hasDescuento
     )
+    const catalogMovement = await movementAudit(page)
+    check(
+      `Catálogo ${viewport.name} · ningún chip con Δ ≠ 0 dice "Sin cambios"`,
+      catalogMovement.chipsWithSinCambios.length === 0,
+      catalogMovement.chipsWithSinCambios.slice(0, 3).join(' | ')
+    )
+    const catalogSpark = await sparkColorAudit(page)
+    check(
+      `Catálogo ${viewport.name} · sparkline coincide con el chip`,
+      catalogSpark.length === 0,
+      JSON.stringify(catalogSpark.slice(0, 3))
+    )
+    const catalogExtras = await page.evaluate(() => ({
+      clearAll: [...document.querySelectorAll('.active-filter')].some((el) =>
+        /Limpiar todo/.test(el.textContent || '')
+      ),
+      sort: (document.querySelector('.sort-btn__value')?.textContent || '').trim(),
+      pvprLines: [...document.querySelectorAll('.pvpr-line')].filter((el) =>
+        el.querySelector('.pvpr-line__amount')
+      ).length,
+    }))
+    check(`Catálogo ${viewport.name} · sin chip "Limpiar todo"`, !catalogExtras.clearAll)
+    check(
+      `Catálogo ${viewport.name} · orden por defecto con umbral`,
+      catalogExtras.sort === expectedDefaultSort,
+      `${catalogExtras.sort} (${significantDrops} bajadas significativas)`
+    )
 
     // Producto
     errors.length = 0
@@ -1057,6 +1234,76 @@ async function checkRealData(browser, base) {
     check(
       `Producto ${viewport.name} · sin menciones a "descuento"`,
       !productPvpr.hasDescuento
+    )
+    const metrics = await metricsAudit(page)
+    if (width === 1440) {
+      check('Producto 1440 · métricas en 2 columnas', metrics.exists && metrics.columns === 2, `${metrics.columns}`)
+    }
+    check(
+      `Producto ${viewport.name} · métricas sin elipsis ni desbordes`,
+      metrics.exists && metrics.issues.length === 0,
+      JSON.stringify(metrics.issues.slice(0, 3))
+    )
+    const pvprLines = await pvprLineAudit(page)
+    check(
+      `Producto ${viewport.name} · PvprLine con importe tachado y PVPR sin tachar`,
+      pvprLines.length > 0 && pvprLines.every((line) => line.amountStrike && line.labelStrike === false),
+      JSON.stringify(pvprLines.slice(0, 2))
+    )
+    const similar = await page.evaluate(() => {
+      const heads = [...document.querySelectorAll('.detail-section h3')].map((el) => (el.textContent || '').trim())
+      const section = [...document.querySelectorAll('.detail-section')].find((el) =>
+        /PCs parecidos/.test(el.querySelector('h3')?.textContent || '')
+      )
+      return {
+        heading: heads.some((text) => /PCs parecidos/.test(text)),
+        cards: section ? section.querySelectorAll('[data-card="true"]').length : 0,
+      }
+    })
+    check(
+      `Producto ${viewport.name} · PCs parecidos con dataset real`,
+      similar.heading && similar.cards > 0,
+      `${similar.cards} tarjetas`
+    )
+    const productSpark = await sparkColorAudit(page)
+    check(
+      `Producto ${viewport.name} · sparkline coincide con el chip`,
+      productSpark.length === 0,
+      JSON.stringify(productSpark.slice(0, 3))
+    )
+    const productMovement = await movementAudit(page)
+    check(
+      `Producto ${viewport.name} · ningún chip con Δ ≠ 0 dice "Sin cambios"`,
+      productMovement.chipsWithSinCambios.length === 0,
+      productMovement.chipsWithSinCambios.slice(0, 3).join(' | ')
+    )
+    if (width === 1440) {
+      const productFuture = await futureZoneDays(page)
+      check(
+        'Producto 1440 · zona futura ≤ 7,1 días',
+        productFuture !== null && productFuture <= 7.1,
+        productFuture === null ? 'sin zona futura' : `${productFuture.toFixed(2)} días`
+      )
+    }
+    const noteStyle = await page.evaluate(() => {
+      const note = document.querySelector('.history-note')
+      if (!note) return null
+      const style = getComputedStyle(note)
+      return {
+        size: Number.parseFloat(style.fontSize),
+        line: Number.parseFloat(style.lineHeight),
+        margin: Number.parseFloat(style.marginTop),
+        max: Number.parseFloat(style.maxWidth),
+      }
+    })
+    check(
+      `Producto ${viewport.name} · nota de precio 13/20, margen 16 y ancho 720`,
+      noteStyle !== null &&
+        Math.abs(noteStyle.size - 13) <= 0.5 &&
+        Math.abs(noteStyle.line - 20) <= 0.5 &&
+        Math.abs(noteStyle.margin - 16) <= 0.5 &&
+        Math.abs(noteStyle.max - 720) <= 1,
+      noteStyle ? JSON.stringify(noteStyle) : 'ausente'
     )
 
     // Favoritos vacío
@@ -1083,7 +1330,7 @@ async function checkRealData(browser, base) {
     const firstBefore = await page.locator('[data-card="true"] .card__title a').first().textContent()
     await page.locator('.sort-btn').click()
     check('Ordenar · menú se abre', await page.locator('.sort-menu').isVisible())
-    await page.locator('.sort-menu__item', { hasText: 'Precio: menor a mayor' }).click()
+    await page.locator('.sort-menu__item', { hasText: 'Precio: mayor a menor' }).click()
     await page.waitForTimeout(120)
     check('Ordenar · menú se cierra', !(await page.locator('.sort-menu').isVisible()))
     const firstAfter = await page.locator('[data-card="true"] .card__title a').first().textContent()
@@ -1141,6 +1388,44 @@ async function checkRealData(browser, base) {
     check('Ruta heredada · ?sku= abre ficha', (await page.locator('.product-head').count()) === 1)
 
     check('Escritorio · sin errores de consola', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await context.close()
+  }
+
+  // Precio: separador de miles y chip sin decimales
+  section('Precio · inputs y chip · 1440×900')
+  {
+    const { context, page, errors } = await newPage(browser, { width: 1440, height: 900 })
+    await go(page, `${base}#/catalogo`, '.catalog-layout')
+    const minInput = page.locator('input[aria-label="Precio mínimo"]').first()
+    const maxInput = page.locator('input[aria-label="Precio máximo"]').first()
+    await minInput.click()
+    await minInput.fill('1500')
+    await maxInput.click()
+    await maxInput.fill('2000')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(200)
+    const priceState = await page.evaluate(() => {
+      const min = document.querySelector('input[aria-label="Precio mínimo"]')
+      const max = document.querySelector('input[aria-label="Precio máximo"]')
+      const chips = [...document.querySelectorAll('.active-filter')].map((el) =>
+        (el.textContent || '').replace(/\s+/g, ' ').trim()
+      )
+      const priceChip = chips.find((text) => /€/.test(text) && /–/.test(text)) || ''
+      return { min: min?.value ?? '', max: max?.value ?? '', priceChip }
+    })
+    check('Precio · input mínimo con separador de miles', priceState.min === '1.500', priceState.min)
+    check('Precio · input máximo con separador de miles', priceState.max === '2.000', priceState.max)
+    check(
+      'Precio · chip sin decimales y con guion largo',
+      priceState.priceChip === '1.500 € – 2.000 €',
+      priceState.priceChip
+    )
+    check(
+      'Precio · chip con separador de miles',
+      /^\d{1,3}(?:\.\d{3})* € – \d{1,3}(?:\.\d{3})* €$/.test(priceState.priceChip),
+      priceState.priceChip
+    )
+    check('Precio · sin errores de consola', errors.length === 0, errors.slice(0, 2).join(' | '))
     await context.close()
   }
 

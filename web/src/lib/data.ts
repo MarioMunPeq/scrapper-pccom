@@ -132,8 +132,44 @@ export const initialFilters: Filters = {
   showDiscontinued: false,
 }
 
-export function defaultSort(scrapes: Scrape[]): SortKey {
-  return scrapes.length >= 2 ? 'recent-drop' : 'price-asc'
+/** Un movimiento solo cuenta si supera ambos umbrales (ruido fuera). */
+export const SIGNIFICANT_ABS = 1
+export const SIGNIFICANT_PCT = 0.05
+
+export function isSignificantMovement(
+  abs: number | null | undefined,
+  pct: number | null | undefined
+): boolean {
+  if (abs === null || abs === undefined || !Number.isFinite(abs)) return false
+  if (pct === null || pct === undefined || !Number.isFinite(pct)) return false
+  return Math.abs(abs) >= SIGNIFICANT_ABS && Math.abs(pct) >= SIGNIFICANT_PCT
+}
+
+export type MovementTrend = 'down' | 'up' | 'flat'
+
+/** Signo del último movimiento, o neutro si es ruido / no hay variación. */
+export function movementTrend(
+  abs: number | null | undefined,
+  pct: number | null | undefined
+): MovementTrend {
+  if (!isSignificantMovement(abs, pct)) return 'flat'
+  return (pct as number) < 0 ? 'down' : (pct as number) > 0 ? 'up' : 'flat'
+}
+
+export function significantDropCount(products: Product[]): number {
+  return products.filter(
+    (product) =>
+      !product.isDiscontinued &&
+      product.deltaAbs !== null &&
+      product.deltaPct !== null &&
+      product.deltaAbs <= -SIGNIFICANT_ABS &&
+      product.deltaPct <= -SIGNIFICANT_PCT
+  ).length
+}
+
+export function defaultSort(products: Product[], scrapes: Scrape[]): SortKey {
+  if (scrapes.length < 2) return 'price-asc'
+  return significantDropCount(products) >= 5 ? 'recent-drop' : 'price-asc'
 }
 
 const DATA_BASE = import.meta.env.BASE_URL
@@ -501,6 +537,8 @@ export function movements(products: Product[], direction: 'down' | 'up', limit =
       (product) =>
         !product.isDiscontinued &&
         product.deltaPct !== null &&
+        product.deltaAbs !== null &&
+        isSignificantMovement(product.deltaAbs, product.deltaPct) &&
         (direction === 'down' ? product.deltaPct < 0 : product.deltaPct > 0)
     )
     .map((product) => ({
@@ -551,9 +589,41 @@ export function priceBounds(products: Product[]): { min: number; max: number } {
     .map((product) => product.currentPrice as number)
   if (!prices.length) return { min: 0, max: 1000 }
   return {
-    min: Math.floor(Math.min(...prices) / 10) * 10,
-    max: Math.ceil(Math.max(...prices) / 10) * 10,
+    min: Math.floor(Math.min(...prices) / 250) * 250,
+    max: Math.ceil(Math.max(...prices) / 250) * 250,
   }
+}
+
+/**
+ * "PCs que bajan" por scrape, contando solo movimientos significativos
+ * (|Δ| ≥ 1 € y |Δ%| ≥ 0,05 %). Se calcula desde el histórico real.
+ */
+export function significantDropBars(
+  history: HistoryMap,
+  scrapes: Scrape[]
+): { date: string; value: number }[] {
+  const counts = new Map<string, number>()
+  for (const series of Object.values(history)) {
+    if (!Array.isArray(series) || series.length < 2) continue
+    const sorted = [...series]
+      .filter((entry) => Number.isFinite(Number(entry[1])))
+      .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    let previous: number | null = null
+    for (const entry of sorted) {
+      const date = String(entry[0]).slice(0, 10)
+      const price = Number(entry[1])
+      if (!Number.isFinite(price)) continue
+      if (previous !== null && previous > 0) {
+        const diff = price - previous
+        const pct = (diff / previous) * 100
+        if (diff <= -SIGNIFICANT_ABS && Math.abs(pct) >= SIGNIFICANT_PCT) {
+          counts.set(date, (counts.get(date) || 0) + 1)
+        }
+      }
+      previous = price
+    }
+  }
+  return scrapes.map((scrape) => ({ date: scrape.date, value: counts.get(scrape.date) || 0 }))
 }
 
 export function priceHistogram(

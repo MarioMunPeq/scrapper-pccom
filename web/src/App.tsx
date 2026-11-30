@@ -92,7 +92,7 @@ export default function App() {
         if (cancelled) return
         setDataset(data)
         const current = parseRoute(window.location.hash)
-        let nextSort = defaultSort(data.meta.scrapes)
+        let nextSort = defaultSort(data.products, data.meta.scrapes)
         if (current.view === 'catalog' && current.catalog) {
           nextSort = asSort(current.catalog.sort, nextSort)
           setFilters((existing) => applyCatalogParams(existing, current.catalog!))
@@ -301,7 +301,14 @@ export default function App() {
         />
       )
     }
-    return <Home products={products} meta={meta} onOpenProduct={openProduct} />
+    return (
+      <Home
+        products={products}
+        meta={meta}
+        history={history}
+        onOpenProduct={openProduct}
+      />
+    )
   }, [
     loading,
     error,
@@ -309,6 +316,7 @@ export default function App() {
     route.sku,
     products,
     meta,
+    history,
     filters,
     sort,
     favorites,

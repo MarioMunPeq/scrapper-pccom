@@ -2,13 +2,12 @@ import { ArrowUpRight, Star } from 'lucide-react'
 import Sparkline from './Sparkline'
 import Price from './Price'
 import ChipDelta from './ChipDelta'
+import PvprLine from './PvprLine'
 import {
   formatDayMonth,
   formatDayMonthNumeric,
-  formatPercent,
-  formatPrice2,
 } from '../lib/format'
-import { isAtHistoricalMin, type Product } from '../lib/data'
+import { isAtHistoricalMin, movementTrend, type Product } from '../lib/data'
 import { productHref } from '../lib/router'
 
 interface ProductCardProps {
@@ -37,12 +36,7 @@ export default function ProductCard({
       : product.currentPrice !== null
         ? [product.currentPrice]
         : []
-  const trend =
-    sparkValues.length > 1 && sparkValues[sparkValues.length - 1] < sparkValues[0]
-      ? 'is-down'
-      : sparkValues.length > 1 && sparkValues[sparkValues.length - 1] > sparkValues[0]
-        ? 'is-up'
-        : 'is-flat'
+  const trend = movementTrend(product.deltaAbs, product.deltaPct)
   const prevLabel = product.prevDate ? formatDayMonthNumeric(product.prevDate) : null
   const firstObservation = product.prevDate === null || product.deltaPct === null
   const hasBadge = product.isNew || atMin || product.isDiscontinued
@@ -111,7 +105,7 @@ export default function ProductCard({
         <div className="card__price-main" data-price-row="1">
           <Price value={product.currentPrice} size="card" />
           <span className="card__spark" aria-hidden="true">
-            <Sparkline values={sparkValues} className={trend} />
+            <Sparkline values={sparkValues} trend={trend} />
           </span>
         </div>
 
@@ -124,15 +118,7 @@ export default function ProductCard({
         </div>
 
         <div className="card__price-pvpr" data-price-row="3">
-          {product.pvpr !== null ? (
-            <>
-              <span>PVPR</span>{' '}
-              <span className="card__pvpr-amount">{formatPrice2(product.pvpr)}</span>
-              {pvprPct !== null && <span> · {formatPercent(pvprPct)}</span>}
-            </>
-          ) : (
-            <span>Sin PVPR publicado</span>
-          )}
+          <PvprLine pvpr={product.pvpr} pct={pvprPct} />
         </div>
       </div>
 

@@ -419,8 +419,9 @@
 }
 
 .chip-delta__glyph {
-  font-size: 8px;
-  line-height: 1;
+  flex: none;
+  width: 8px;
+  height: 8px;
 }
 
 .chip-delta--down {
@@ -467,6 +468,10 @@
   line-height: inherit;
   font-weight: 500;
   letter-spacing: -0.01em;
+}
+
+.price--cents-80 .price__dec {
+  font-size: max(11px, 0.8em);
 }
 
 .price--card {
@@ -1194,7 +1199,7 @@
 
 .movement {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 104px 190px 92px;
+  grid-template-columns: 24px minmax(0, 1fr) 72px 120px 88px;
   align-items: center;
   gap: 16px;
   min-height: 76px;
@@ -1267,10 +1272,15 @@
   display: block;
   color: var(--text-3);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   text-decoration: line-through;
   font-variant-numeric: tabular-nums;
+}
+
+.movement__old .price,
+.movement__old .price__dec {
+  color: var(--text-3);
 }
 
 .movement__new {
@@ -1299,14 +1309,12 @@
   white-space: nowrap;
 }
 
-@media (max-width: 1023px) {
-  .movement {
-    grid-template-columns: 24px minmax(0, 1fr) 160px 84px;
-  }
+.movement__delta--down {
+  color: var(--down);
+}
 
-  .movement__spark {
-    display: none;
-  }
+.movement__delta--up {
+  color: var(--up);
 }
 
 @media (max-width: 639px) {
@@ -1320,7 +1328,8 @@
     padding: 14px 16px;
   }
 
-  .movement__pos {
+  .movement__pos,
+  .movement__spark {
     display: none;
   }
 
@@ -2426,19 +2435,37 @@
 
 .card__price-pvpr {
   display: block;
-  overflow: hidden;
   margin-top: 4px;
+}
+
+/* Línea de PVPR compartida por tarjeta y ficha --------------------------- */
+.pvpr-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 8px;
   color: var(--text-3);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.card__pvpr-amount {
+.pvpr-line--empty {
+  display: block;
+}
+
+.pvpr-line__label {
+  text-decoration: none;
+}
+
+.pvpr-line__amount {
   text-decoration: line-through;
+}
+
+.pvpr-line__pct {
+  white-space: nowrap;
 }
 
 .card__foot {
@@ -2634,6 +2661,14 @@
   line-height: 16px;
 }
 
+.product-price__pvpr-line {
+  margin-top: 8px;
+}
+
+.product-price__pvpr-line .pvpr-line {
+  justify-content: flex-end;
+}
+
 .product-price__actions {
   display: flex;
   flex-wrap: wrap;
@@ -2657,7 +2692,7 @@
 
 .stats-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1px;
   margin-top: 24px;
   border: 1px solid var(--border);
@@ -2673,38 +2708,38 @@
 }
 
 .stat__key {
+  display: -webkit-box;
+  overflow: hidden;
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 16px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-3);
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .stat__value {
   display: block;
   margin-top: 6px;
-  overflow: hidden;
   color: var(--text);
-  font-size: 20px;
-  line-height: 24px;
+  font-size: 22px;
+  line-height: 28px;
   font-weight: 500;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .stat__note {
-  display: block;
+  display: -webkit-box;
   margin-top: 2px;
   overflow: hidden;
   color: var(--text-3);
   font-size: 12px;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 16px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .facts {
@@ -2876,6 +2911,33 @@
   color: var(--text-3);
 }
 
+@media (max-width: 639px) {
+  .history-table {
+    table-layout: fixed;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .history-table th,
+  .history-table td {
+    padding: 8px 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .history-table__delta,
+  .history-table__pvpr {
+    font-size: 11px;
+  }
+}
+
+.history-note {
+  max-width: 720px;
+  margin-top: 16px;
+  color: var(--text-3);
+  font-size: 13px;
+  line-height: 20px;
+}
+
 .product-grid--similar {
   margin-top: 0;
 }
@@ -2944,16 +3006,7 @@
   }
 
   .stats-strip {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .stat {
-    padding: 14px 16px;
-  }
-
-  .stat__value {
-    font-size: 18px;
-    line-height: 22px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

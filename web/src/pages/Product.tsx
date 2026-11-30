@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowUpRight, Info, Star } from 'lucide-react'
 import PriceChart from '../components/PriceChart'
 import ChipDelta from '../components/ChipDelta'
 import Price from '../components/Price'
+import PvprLine from '../components/PvprLine'
 import ProductCard from '../components/ProductCard'
 import type { Product as ProductModel } from '../lib/data'
 import { isAtHistoricalMin } from '../lib/data'
@@ -16,7 +17,6 @@ import {
   formatNumber,
   formatPercent,
   formatPrice,
-  formatPrice2,
   formatSignedPrice,
   isoFromDay,
   plural,
@@ -201,19 +201,7 @@ export default function Product({
               )}
             </div>
             <div className="product-price__pvpr-line">
-              {product.pvpr !== null ? (
-                <>
-                  <span>PVPR</span>{' '}
-                  <span className="product-price__pvpr-amount">
-                    {formatPrice2(product.pvpr)}
-                  </span>
-                  {pvprPct !== null && (
-                    <span className="product-price__discount"> · {formatPercent(pvprPct)}</span>
-                  )}
-                </>
-              ) : (
-                <span>Sin PVPR publicado</span>
-              )}
+              <PvprLine pvpr={product.pvpr} pct={pvprPct} />
             </div>
             <div className="product-price__actions">
               <button
@@ -394,7 +382,7 @@ export default function Product({
                         >
                           <td>{formatDate(row.date)}</td>
                           <td className="history-table__price">
-                            <Price value={row.value} />
+                            <Price value={row.value} cents="80" />
                           </td>
                           <td>
                             {row.pct === null ? (

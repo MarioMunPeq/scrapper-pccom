@@ -17,7 +17,7 @@ import {
 import {
   formatDayMonth,
   formatNumber,
-  formatPrice2,
+  formatPrice,
 } from '../lib/format'
 import { HREFS } from '../lib/router'
 import { scrollToTarget } from '../lib/motion'
@@ -111,8 +111,8 @@ export default function Catalog({
   if (minPrice !== null || maxPrice !== null) {
     chips.push({
       key: 'price',
-      label: `${minPrice !== null ? formatPrice2(minPrice) : '0,00 €'} – ${
-        maxPrice !== null ? formatPrice2(maxPrice) : 'sin máximo'
+      label: `${minPrice !== null ? formatPrice(minPrice, 'kpi') : '0 €'} – ${
+        maxPrice !== null ? formatPrice(maxPrice, 'kpi') : 'sin máximo'
       }`,
       remove: () => onFiltersChange({ ...filters, minPrice: '', maxPrice: '' }),
     })
@@ -230,9 +230,6 @@ export default function Catalog({
                     </button>
                   </span>
                 ))}
-                <button type="button" className="active-filter" onClick={onClearFilters}>
-                  Limpiar todo
-                </button>
               </div>
             )}
 

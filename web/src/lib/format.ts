@@ -23,6 +23,11 @@ const oneDecimal = new Intl.NumberFormat('es-ES', {
   maximumFractionDigits: 1,
 })
 
+const twoDecimal = new Intl.NumberFormat('es-ES', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
 export const MINUS = '\u2212'
 /** Espacio fino no separable que exige la interfaz antes del símbolo %. */
 export const THIN_SPACE = '\u202f'
@@ -77,20 +82,50 @@ export function formatSignedPrice(
   return `${sign}${formatPrice(Math.abs(value), resolved)}`
 }
 
-export type PercentMode = 'auto' | 'signed' | 'abs'
+export type PercentMode = 'auto' | 'signed' | 'abs' | 'share'
 
 /**
  * Único formateador de porcentajes de la web: "−7,7 %" con U+2212 y U+202F.
- * Una variación exactamente 0 se expresa como "Sin cambios".
+ *
+ * - Solo devuelve "Sin cambios" cuando la variación es exactamente cero (se
+ *   comprueba en céntimos si se pasa `abs`).
+ * - |%| ≥ 0,1 → un decimal; 0,01 ≤ |%| < 0,1 → dos decimales;
+ *   |%| < 0,01 → "<0,01 %" conservando el signo.
+ * - mode "share" es para cuotas de reparto: "x,x %" sin signo y "—" si es 0.
  */
 export function formatPercent(
   value: number | null | undefined,
-  mode: PercentMode = 'auto'
+  mode: PercentMode = 'auto',
+  abs?: number | null
 ): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
-  if (Math.abs(value) < 0.05) return 'Sin cambios'
-  const sign = value < 0 ? MINUS : mode === 'signed' ? '+' : ''
-  return `${sign}${oneDecimal.format(Math.abs(value))}${THIN_SPACE}%`
+
+  const absCents =
+    abs !== null && abs !== undefined && Number.isFinite(abs)
+      ? Math.round(Math.abs(abs) * 100)
+      : null
+  const isZero = absCents !== null ? absCents === 0 : value === 0
+
+  if (mode === 'share') {
+    if (isZero) return '—'
+    return `${oneDecimal.format(Math.abs(value))}${THIN_SPACE}%`
+  }
+
+  if (isZero) return 'Sin cambios'
+
+  const effective = value !== 0 ? value : (abs ?? 0)
+  const sign =
+    effective < 0 ? MINUS : mode === 'signed' && effective > 0 ? '+' : ''
+  const magnitude = Math.abs(value)
+
+  if (magnitude < 0.01) return `${sign}<0,01${THIN_SPACE}%`
+  if (magnitude < 0.1) return `${sign}${twoDecimal.format(magnitude)}${THIN_SPACE}%`
+  return `${sign}${oneDecimal.format(magnitude)}${THIN_SPACE}%`
+}
+
+/** Cuota de reparto: "12,4 %" sin signo, "—" cuando el valor es 0. */
+export function formatShare(value: number | null | undefined): string {
+  return formatPercent(value, 'share')
 }
 
 /** "−4,6 %" con menos U+2212 y espacio fino no separable antes del símbolo. */

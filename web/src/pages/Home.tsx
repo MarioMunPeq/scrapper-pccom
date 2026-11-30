@@ -5,15 +5,22 @@ import Sparkline from '../components/Sparkline'
 import ChipDelta from '../components/ChipDelta'
 import Price from '../components/Price'
 import Segmented from '../components/Segmented'
-import type { Meta, Product } from '../lib/data'
-import { activeProducts, datasetStats, movements, priceRanges } from '../lib/data'
+import type { HistoryMap, Meta, Product } from '../lib/data'
+import {
+  activeProducts,
+  datasetStats,
+  movementTrend,
+  movements,
+  priceRanges,
+  significantDropBars,
+} from '../lib/data'
 import {
   formatDateTime,
   formatDayMonth,
   formatNumber,
-  formatPercent,
   formatPrice,
   formatPriceRange,
+  formatShare,
   formatSignedPrice,
 } from '../lib/format'
 import { catalogHref, HREFS, productHref } from '../lib/router'
@@ -23,17 +30,11 @@ import { gsap, prefersReducedMotion, revealSections, scrollToTarget } from '../l
 interface HomeProps {
   products: Product[]
   meta: Meta
+  history: HistoryMap
   onOpenProduct: (sku: string) => void
 }
 
 type MovementTab = 'down' | 'up' | 'new'
-
-function trendClass(values: number[]): string {
-  if (values.length < 2) return 'is-flat'
-  if (values[values.length - 1] < values[0]) return 'is-down'
-  if (values[values.length - 1] > values[0]) return 'is-up'
-  return 'is-flat'
-}
 
 function MovementRow({
   product,
@@ -52,11 +53,15 @@ function MovementRow({
     : product.currentPrice !== null
       ? [product.currentPrice]
       : []
+  const trend = isNew ? 'flat' : movementTrend(product.deltaAbs, product.deltaPct)
+  const direction = trend === 'flat' ? 'is-flat' : trend === 'down' ? 'is-down' : 'is-up'
   return (
     <a
       className="movement"
       href={productHref(product.sku)}
       onClick={() => onOpen(product.sku)}
+      data-delta-abs={!isNew && product.deltaAbs !== null ? product.deltaAbs : undefined}
+      data-delta-pct={!isNew && product.deltaPct !== null ? product.deltaPct : undefined}
     >
       <span className="movement__pos">{String(rank + 1).padStart(2, '0')}</span>
       <span className="movement__body">
@@ -68,18 +73,18 @@ function MovementRow({
         </span>
       </span>
       <span className="movement__spark" aria-hidden="true">
-        <Sparkline values={values} className={trendClass(values)} />
+        <Sparkline values={values} trend={trend} width={72} height={28} />
       </span>
       <span className="movement__prices">
+        <span className="movement__new">
+          <Price value={product.currentPrice} cents="80" smart />
+        </span>
         <span className="movement__old">
           {isNew
             ? product.firstSeen
               ? `Desde ${formatDayMonth(product.firstSeen)}`
               : 'Primera observación'
-            : <Price value={product.prevPrice} />}
-        </span>
-        <span className="movement__new">
-          <Price value={product.currentPrice} />
+            : <Price value={product.prevPrice} cents="80" smart />}
         </span>
       </span>
       <span className="movement__chip">
@@ -89,7 +94,7 @@ function MovementRow({
           <>
             <ChipDelta pct={product.deltaPct} abs={product.deltaAbs} />
             {product.deltaAbs !== null && product.deltaAbs !== 0 && (
-              <span className="movement__delta">
+              <span className={`movement__delta movement__delta--${trend}`}>
                 {formatSignedPrice(product.deltaAbs, 2)}
               </span>
             )}
@@ -100,7 +105,7 @@ function MovementRow({
   )
 }
 
-export default function Home({ products, meta, onOpenProduct }: HomeProps) {
+export default function Home({ products, meta, history, onOpenProduct }: HomeProps) {
   const scopeRef = useRef<HTMLDivElement>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const [tab, setTab] = useState<MovementTab>('down')
@@ -122,7 +127,10 @@ export default function Home({ products, meta, onOpenProduct }: HomeProps) {
   const medians = meta.scrapes
     .filter((scrape) => scrape.median !== null)
     .map((scrape) => [scrape.date, scrape.median] as [string, number])
-  const dropBars = meta.scrapes.map((scrape) => ({ date: scrape.date, value: scrape.drops }))
+  const dropBars = useMemo(
+    () => significantDropBars(history, meta.scrapes),
+    [history, meta.scrapes]
+  )
   const previous = meta.scrapes.length >= 2 ? meta.scrapes[meta.scrapes.length - 2] : null
   const firstScrape = meta.scrapes[0]
   const lastScrape = meta.scrapes[meta.scrapes.length - 1]
@@ -258,7 +266,7 @@ export default function Home({ products, meta, onOpenProduct }: HomeProps) {
                 <span className="hero-panel__key">Bajo el PVPR</span>
                 <strong className="hero-panel__figure">
                   {formatNumber(stats.withDiscount)}
-                  <small>{formatPercent(stats.discountShare)}</small>
+                  <small>{formatShare(stats.discountShare)}</small>
                 </strong>
               </div>
               <div>
@@ -316,6 +324,7 @@ export default function Home({ products, meta, onOpenProduct }: HomeProps) {
               points={medians}
               bars={dropBars}
               milestones={MILESTONES}
+              futureDays={7}
               height={340}
               chartLabel="Mediana diaria del catálogo"
               emptyLabel="Sin scrapes todavía"
@@ -416,7 +425,7 @@ export default function Home({ products, meta, onOpenProduct }: HomeProps) {
                   </span>
                   <span className="range-row__count">{formatNumber(bucket.count)}</span>
                   <span className="range-row__pct">
-                    {rangeTotal > 0 ? formatPercent((bucket.count / rangeTotal) * 100) : '—'}
+                    {rangeTotal > 0 ? formatShare((bucket.count / rangeTotal) * 100) : '—'}
                   </span>
                 </a>
               ))}

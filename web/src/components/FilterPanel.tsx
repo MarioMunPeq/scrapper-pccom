@@ -9,6 +9,7 @@ import {
   type FilterGroup,
   type Product,
 } from '../lib/data'
+import { formatNumber } from '../lib/format'
 
 interface FilterPanelProps {
   products: Product[]
@@ -25,9 +26,22 @@ function toggled(list: string[], value: string): string[] {
   return list.includes(value) ? list.filter((item) => item !== value) : [...list, value]
 }
 
+const PRICE_STEP = 250
+
+/** Acepta "1.500", "1500" o "1.500,50"; el punto es separador de miles. */
 function numeric(value: string): number | null {
-  const parsed = Number(value.replace(',', '.'))
-  return value.trim() && Number.isFinite(parsed) ? parsed : null
+  const text = value.trim().replace(/[\s\u00a0.]/g, '').replace(',', '.')
+  if (!text) return null
+  const parsed = Number(text)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function snapDown(value: number): number {
+  return Math.max(0, Math.floor(value / PRICE_STEP) * PRICE_STEP)
+}
+
+function snapUp(value: number): number {
+  return Math.max(PRICE_STEP, Math.ceil(value / PRICE_STEP) * PRICE_STEP)
 }
 
 export default function FilterPanel({
@@ -41,6 +55,7 @@ export default function FilterPanel({
   const [allBrands, setAllBrands] = useState(false)
   const [minDraft, setMinDraft] = useState<string | null>(null)
   const [maxDraft, setMaxDraft] = useState<string | null>(null)
+  const [activeHandle, setActiveHandle] = useState<'min' | 'max'>('max')
   const [openGroups, setOpenGroups] = useState<Record<SectionKey, boolean>>({
     price: true,
     cpuFamilies: true,
@@ -51,12 +66,24 @@ export default function FilterPanel({
   })
   const activeCount = countActiveFilters(filters)
   const bounds = useMemo(() => priceBounds(products), [products])
-  const selectedMin = numeric(filters.minPrice) ?? bounds.min
-  const selectedMax = numeric(filters.maxPrice) ?? bounds.max
+  const activeMin = numeric(filters.minPrice)
+  const activeMax = numeric(filters.maxPrice)
+  // Dominio del slider: múltiplos de 250 que cubren el catálogo y cualquier
+  // límite activo que se salga de esos extremos.
+  const domainMin = Math.min(
+    bounds.min,
+    activeMin !== null ? snapDown(activeMin) : bounds.min
+  )
+  const domainMax = Math.max(
+    bounds.max,
+    activeMax !== null ? snapUp(activeMax) : bounds.max
+  )
+  const selectedMin = activeMin ?? bounds.min
+  const selectedMax = activeMax ?? bounds.max
   const low = Math.min(selectedMin, selectedMax)
   const high = Math.max(selectedMin, selectedMax)
-  const minText = minDraft ?? String(Math.round(low))
-  const maxText = maxDraft ?? String(Math.round(high))
+  const minText = minDraft ?? formatNumber(Math.round(low))
+  const maxText = maxDraft ?? formatNumber(Math.round(high))
 
   const bins = 28
   const histogram = useMemo(
@@ -82,9 +109,13 @@ export default function FilterPanel({
 
   const update = (patch: Partial<Filters>) => onChange({ ...filters, ...patch })
 
-  const setPrice = (min: number, max: number) => {
-    const nextMin = Math.min(min, max)
-    const nextMax = Math.max(min, max)
+  const setPrice = (min: number, max: number, handle: 'min' | 'max' = 'min') => {
+    let nextMin = Math.min(domainMax, Math.max(domainMin, Math.min(min, max)))
+    let nextMax = Math.min(domainMax, Math.max(domainMin, Math.max(min, max)))
+    if (nextMax - nextMin < PRICE_STEP) {
+      if (handle === 'min') nextMin = Math.max(domainMin, nextMax - PRICE_STEP)
+      else nextMax = Math.min(domainMax, nextMin + PRICE_STEP)
+    }
     onChange({
       ...filters,
       minPrice: nextMin <= bounds.min ? '' : String(nextMin),
@@ -95,13 +126,13 @@ export default function FilterPanel({
   const commitMin = (raw: string) => {
     setMinDraft(null)
     const value = numeric(raw)
-    if (value !== null) setPrice(value, high)
+    if (value !== null) setPrice(Math.min(value, high - PRICE_STEP), high, 'min')
   }
 
   const commitMax = (raw: string) => {
     setMaxDraft(null)
     const value = numeric(raw)
-    if (value !== null) setPrice(low, value)
+    if (value !== null) setPrice(low, Math.max(value, low + PRICE_STEP), 'max')
   }
 
   const toggleGroup = (key: SectionKey) =>
@@ -178,14 +209,13 @@ export default function FilterPanel({
                 <span className="price-input__label">Mín.</span>
                 <span className="price-input__box">
                   <input
-                    type="number"
+                    type="text"
                     inputMode="numeric"
-                    min={bounds.min}
-                    max={bounds.max}
-                    step={10}
+                    autoComplete="off"
                     value={minText}
                     aria-label="Precio mínimo"
                     onChange={(event) => setMinDraft(event.target.value)}
+                    onFocus={() => setMinDraft(String(Math.round(low)))}
                     onBlur={(event) => commitMin(event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter') {
@@ -201,14 +231,13 @@ export default function FilterPanel({
                 <span className="price-input__label">Máx.</span>
                 <span className="price-input__box">
                   <input
-                    type="number"
+                    type="text"
                     inputMode="numeric"
-                    min={bounds.min}
-                    max={bounds.max}
-                    step={10}
+                    autoComplete="off"
                     value={maxText}
                     aria-label="Precio máximo"
                     onChange={(event) => setMaxDraft(event.target.value)}
+                    onFocus={() => setMaxDraft(String(Math.round(high)))}
                     onBlur={(event) => commitMax(event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter') {
@@ -242,29 +271,40 @@ export default function FilterPanel({
                 aria-hidden="true"
                 style={
                   {
-                    '--range-low': (low - bounds.min) / Math.max(1, bounds.max - bounds.min),
-                    '--range-high': (high - bounds.min) / Math.max(1, bounds.max - bounds.min),
+                    '--range-low': (low - domainMin) / Math.max(1, domainMax - domainMin),
+                    '--range-high': (high - domainMin) / Math.max(1, domainMax - domainMin),
                   } as CSSProperties
                 }
               />
               <input
                 type="range"
-                min={bounds.min}
-                max={bounds.max}
-                step={10}
+                min={domainMin}
+                max={domainMax}
+                step={PRICE_STEP}
                 value={low}
                 aria-label="Precio mínimo"
-                onChange={(event) => setPrice(Number(event.target.value), high)}
+                onPointerDown={() => setActiveHandle('min')}
+                onFocus={() => setActiveHandle('min')}
+                onChange={(event) => {
+                  setActiveHandle('min')
+                  setPrice(Number(event.target.value), high, 'min')
+                }}
+                style={{ zIndex: activeHandle === 'min' ? 3 : 1 }}
               />
               <input
                 type="range"
-                min={bounds.min}
-                max={bounds.max}
-                step={10}
+                min={domainMin}
+                max={domainMax}
+                step={PRICE_STEP}
                 value={high}
                 aria-label="Precio máximo"
-                onChange={(event) => setPrice(low, Number(event.target.value))}
-                style={{ zIndex: 2 }}
+                onPointerDown={() => setActiveHandle('max')}
+                onFocus={() => setActiveHandle('max')}
+                onChange={(event) => {
+                  setActiveHandle('max')
+                  setPrice(low, Number(event.target.value), 'max')
+                }}
+                style={{ zIndex: activeHandle === 'max' ? 3 : 2 }}
               />
             </div>
           </div>
