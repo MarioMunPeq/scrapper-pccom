@@ -1306,6 +1306,80 @@ async function checkRealData(browser, base) {
       noteStyle ? JSON.stringify(noteStyle) : 'ausente'
     )
 
+    // Historial: lista sin cabecera en móvil, tabla de 5 columnas desde 640.
+    const historyAudit = await page.evaluate(() => {
+      const section = [...document.querySelectorAll('.detail-section')].find((el) =>
+        /Historial/.test(el.querySelector('h3')?.textContent || '')
+      )
+      if (!section) return { exists: false }
+      const list = section.querySelector('.history-list')
+      const table = section.querySelector('.history-table')
+      const wrap = section.querySelector('.history-table-wrap')
+      const dates = list ? [...list.querySelectorAll('.history-list__date')] : []
+      const multiLineDates = dates.filter((el) => {
+        const line = Number.parseFloat(getComputedStyle(el).lineHeight) || 20
+        return el.getBoundingClientRect().height > line * 1.3
+      }).length
+      const more = list
+        ? [...list.querySelectorAll('button')].find((el) => /^Ver todo \(\d+\)$/.test((el.textContent || '').trim()))
+        : null
+      const header = section.querySelector('.detail-section__head .mono-label')
+      return {
+        exists: true,
+        hasList: Boolean(list),
+        hasTable: Boolean(table),
+        ths: section.querySelectorAll('th').length,
+        rows: list ? list.querySelectorAll('.history-list__row').length : 0,
+        dates: dates.length,
+        multiLineDates,
+        moreLabel: more ? (more.textContent || '').trim() : '',
+        moreMd: more ? more.classList.contains('btn--md') : false,
+        total: Number.parseInt((header?.textContent || '').replace(/\D+/g, ''), 10) || 0,
+        scroll: wrap ? wrap.scrollWidth > wrap.clientWidth + 1 : false,
+        listScroll: list ? list.scrollWidth > list.clientWidth + 1 : false,
+      }
+    })
+    if (width < 640) {
+      check(
+        `Historial ${viewport.name} · lista sin cabecera`,
+        historyAudit.hasList && !historyAudit.hasTable && historyAudit.ths === 0,
+        JSON.stringify({ list: historyAudit.hasList, table: historyAudit.hasTable, ths: historyAudit.ths })
+      )
+      check(
+        `Historial ${viewport.name} · sin scroll horizontal`,
+        historyAudit.exists && !historyAudit.scroll && !historyAudit.listScroll
+      )
+      check(
+        `Historial ${viewport.name} · fechas en una línea`,
+        historyAudit.dates > 0 && historyAudit.multiLineDates === 0,
+        `${historyAudit.multiLineDates}/${historyAudit.dates}`
+      )
+      check(
+        `Historial ${viewport.name} · 10 filas y "Ver todo"`,
+        historyAudit.rows === Math.min(10, historyAudit.total) &&
+          (historyAudit.total > 10
+            ? historyAudit.moreMd && /^Ver todo \(\d+\)$/.test(historyAudit.moreLabel)
+            : !historyAudit.moreLabel),
+        `${historyAudit.rows} filas · ${historyAudit.total} registros · ${historyAudit.moreLabel || 'sin botón'}`
+      )
+    } else {
+      check(
+        `Historial ${viewport.name} · tabla con 5 <th>`,
+        historyAudit.hasTable && historyAudit.ths === 5,
+        `${historyAudit.ths}`
+      )
+    }
+
+    const touchAction = await page.evaluate(() => {
+      const svg = document.querySelector('.chart__svg')
+      return svg ? getComputedStyle(svg).touchAction : null
+    })
+    check(
+      `Gráfica ${viewport.name} · touch-action pan-y`,
+      touchAction === 'pan-y',
+      touchAction || 'sin svg'
+    )
+
     // Favoritos vacío
     errors.length = 0
     await go(page, `${base}#/favoritos`, '.favorites-head')
@@ -1398,26 +1472,55 @@ async function checkRealData(browser, base) {
     await go(page, `${base}#/catalogo`, '.catalog-layout')
     const minInput = page.locator('input[aria-label="Precio mínimo"]').first()
     const maxInput = page.locator('input[aria-label="Precio máximo"]').first()
+    const domain = await page.evaluate(() => {
+      const min = document.querySelector('input[type="range"][aria-label="Precio mínimo"]')
+      const max = document.querySelector('input[type="range"][aria-label="Precio máximo"]')
+      return { min: Number(min?.getAttribute('min') ?? 0), max: Number(max?.getAttribute('max') ?? 0) }
+    })
+    const hasRoom = domain.max - domain.min >= 500
+    const minValue = hasRoom ? domain.min + 250 : domain.min
+    const maxValue = hasRoom ? domain.min + 500 : domain.max
     await minInput.click()
-    await minInput.fill('1500')
+    await minInput.fill(String(minValue))
     await maxInput.click()
-    await maxInput.fill('2000')
+    await maxInput.fill(String(maxValue))
     await page.keyboard.press('Enter')
     await page.waitForTimeout(200)
-    const priceState = await page.evaluate(() => {
-      const min = document.querySelector('input[aria-label="Precio mínimo"]')
-      const max = document.querySelector('input[aria-label="Precio máximo"]')
-      const chips = [...document.querySelectorAll('.active-filter')].map((el) =>
-        (el.textContent || '').replace(/\s+/g, ' ').trim()
-      )
-      const priceChip = chips.find((text) => /€/.test(text) && /–/.test(text)) || ''
-      return { min: min?.value ?? '', max: max?.value ?? '', priceChip }
-    })
-    check('Precio · input mínimo con separador de miles', priceState.min === '1.500', priceState.min)
-    check('Precio · input máximo con separador de miles', priceState.max === '2.000', priceState.max)
+    const priceState = await page.evaluate(
+      ({ minValue: minRaw, maxValue: maxRaw }) => {
+        const fmt = new Intl.NumberFormat('es-ES', {
+          useGrouping: 'always',
+          maximumFractionDigits: 0,
+        })
+        const min = document.querySelector('input[aria-label="Precio mínimo"]')
+        const max = document.querySelector('input[aria-label="Precio máximo"]')
+        const chips = [...document.querySelectorAll('.active-filter')].map((el) =>
+          (el.textContent || '').replace(/\s+/g, ' ').trim()
+        )
+        const priceChip = chips.find((text) => /€/.test(text) && /–/.test(text)) || ''
+        return {
+          min: min?.value ?? '',
+          max: max?.value ?? '',
+          priceChip,
+          expectedMin: fmt.format(minRaw),
+          expectedMax: fmt.format(maxRaw),
+        }
+      },
+      { minValue, maxValue }
+    )
+    check(
+      'Precio · input mínimo con separador de miles',
+      priceState.min === priceState.expectedMin,
+      `${priceState.min} (esperado ${priceState.expectedMin})`
+    )
+    check(
+      'Precio · input máximo con separador de miles',
+      priceState.max === priceState.expectedMax,
+      `${priceState.max} (esperado ${priceState.expectedMax})`
+    )
     check(
       'Precio · chip sin decimales y con guion largo',
-      priceState.priceChip === '1.500 € – 2.000 €',
+      priceState.priceChip === `${priceState.expectedMin} € – ${priceState.expectedMax} €`,
       priceState.priceChip
     )
     check(
@@ -1448,6 +1551,73 @@ async function checkRealData(browser, base) {
     check('Móvil · Escape cierra el sheet', !(await page.locator('.sheet.is-open').isVisible()))
     check('Móvil · scroll liberado', await page.evaluate(() => !document.body.classList.contains('is-locked')))
     check('Móvil · sin errores de consola', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await context.close()
+  }
+
+  // Tooltip táctil anclado y contenido en el gráfico
+  section('Tooltip táctil · 390×844')
+  {
+    const { context, page, errors } = await newPage(browser, { width: 390, height: 844 })
+    await go(page, `${base}#/product/${encodeURIComponent(sku)}`, '.product-head')
+    const chartBox = await page.locator('.chart').boundingBox()
+    if (chartBox) {
+      const y = chartBox.y + Math.min(120, chartBox.height / 2)
+      await page.evaluate(
+        ({ x, y: tapY }) => {
+          document.querySelector('.chart__svg')?.dispatchEvent(
+            new PointerEvent('pointerdown', {
+              bubbles: true,
+              clientX: x,
+              clientY: tapY,
+              pointerType: 'touch',
+            })
+          )
+        },
+        { x: chartBox.x + chartBox.width - 12, y }
+      )
+      await page.waitForTimeout(150)
+      const tip = await page.evaluate(() => {
+        const chart = document.querySelector('.chart')
+        const tooltip = document.querySelector('.chart-tooltip')
+        if (!chart || !tooltip) return null
+        const c = chart.getBoundingClientRect()
+        const t = tooltip.getBoundingClientRect()
+        return {
+          width: Math.round(t.width),
+          left: Math.round(t.left),
+          right: Math.round(t.right),
+          chartLeft: Math.round(c.left),
+          chartRight: Math.round(c.right),
+          pinned: tooltip.classList.contains('is-pinned'),
+        }
+      })
+      check(
+        'Móvil · toque fija el tooltip',
+        Boolean(tip && tip.width > 0 && tip.pinned),
+        tip ? JSON.stringify(tip) : 'ausente'
+      )
+      check(
+        'Móvil · tooltip dentro del gráfico',
+        Boolean(tip && tip.left >= tip.chartLeft - 1 && tip.right <= tip.chartRight + 1),
+        tip ? `${tip.left}–${tip.right} en ${tip.chartLeft}–${tip.chartRight}` : 'ausente'
+      )
+      await page.evaluate(
+        ({ x, y: tapY }) => {
+          document.querySelector('.chart__svg')?.dispatchEvent(
+            new PointerEvent('pointerdown', {
+              bubbles: true,
+              clientX: x,
+              clientY: tapY,
+              pointerType: 'touch',
+            })
+          )
+        },
+        { x: chartBox.x + 20, y }
+      )
+      await page.waitForTimeout(120)
+      check('Móvil · segundo toque fuera cierra el tooltip', (await page.locator('.chart-tooltip').count()) === 0)
+    }
+    check('Tooltip táctil · sin errores de consola', errors.length === 0, errors.slice(0, 2).join(' | '))
     await context.close()
   }
 
@@ -1535,6 +1705,40 @@ async function checkSynthetic(browser, dataset, name, expectations) {
           strip ? `${strip.text} · ${strip.height}px` : 'ausente'
         )
       }
+      if (expectations.mobileHistory && viewport.width === 390) {
+        await go(page, `${base}#/product/${encodeURIComponent(dataset.focus)}`, '.product-head')
+        const mobileHistory = await page.evaluate(() => {
+          const list = document.querySelector('.history-list')
+          const more = document.querySelector('.history-list__more')
+          return {
+            hasList: Boolean(list),
+            rows: list ? list.querySelectorAll('.history-list__row').length : 0,
+            more: more ? (more.textContent || '').trim() : '',
+            moreMd: more ? more.classList.contains('btn--md') : false,
+          }
+        })
+        check(
+          `Sintético ${name} 390 · historial 10 filas y "Ver todo"`,
+          mobileHistory.hasList &&
+            mobileHistory.rows === 10 &&
+            mobileHistory.moreMd &&
+            /^Ver todo \(\d+\)$/.test(mobileHistory.more),
+          `${mobileHistory.rows} filas · ${mobileHistory.more || 'sin botón'}`
+        )
+        if (mobileHistory.more) {
+          const expected = Number.parseInt(mobileHistory.more.replace(/\D+/g, ''), 10)
+          await page.locator('.history-list__more').click()
+          await page.waitForTimeout(120)
+          const expanded = await page.evaluate(
+            () => document.querySelectorAll('.history-list__row').length
+          )
+          check(
+            `Sintético ${name} 390 · "Ver todo" muestra el histórico completo`,
+            expanded === expected,
+            `${expanded} de ${expected} filas`
+          )
+        }
+      }
       check(`Sintético ${name} ${viewport.width} · sin errores`, errors.length === 0, errors.slice(0, 2).join(' | '))
       await context.close()
     }
@@ -1543,6 +1747,29 @@ async function checkSynthetic(browser, dataset, name, expectations) {
     await go(page, `${base}#/product/${encodeURIComponent(dataset.focus)}`, '.product-head')
     const chart = await chartMetrics(page)
     checkChart(`Sintético ${name}`, chart, expectations.chart || {})
+    if (expectations.minEqualsCurrent) {
+      const formats = await page.evaluate(() => {
+        const current = document.querySelector('.product-price__value')
+        const stat = [...document.querySelectorAll('.stat')].find((el) =>
+          /Mínimo histórico/.test(el.querySelector('.stat__key')?.textContent || '')
+        )
+        const min = stat ? stat.querySelector('.stat__value') : null
+        const norm = (el) => (el ? (el.textContent || '').replace(/\s+/g, ' ').trim() : '')
+        return {
+          current: norm(current),
+          min: norm(min),
+          currentCents: current?.querySelector('.price__dec')?.textContent || '',
+          minCents: min?.querySelector('.price__dec')?.textContent || '',
+        }
+      })
+      check(
+        `Sintético ${name} · mínimo = actual con el mismo formato`,
+        formats.current.length > 0 &&
+          formats.current === formats.min &&
+          formats.currentCents === formats.minCents,
+        `${formats.current} vs ${formats.min}`
+      )
+    }
     if (expectations.priceAxis) {
       const entries = dataset.history[dataset.focus] || []
       const maxPrice = Math.max(...entries.map((entry) => entry[1]))
@@ -1646,6 +1873,7 @@ try {
 
   await checkSynthetic(browser, buildOneDay(), '1 día', {
     singlePoint: true,
+    minEqualsCurrent: true,
     chart: { expectFuture: false, expectGap: false },
   })
   await checkSynthetic(browser, buildTwoDays(), '2 días', {
@@ -1657,6 +1885,7 @@ try {
   })
   await checkSynthetic(browser, buildThirtyDays(), '31 días', {
     milestone: true,
+    mobileHistory: true,
     chart: { expectFuture: false, expectGap: true },
   })
   await checkSynthetic(browser, buildOneDay('2026-11-20'), 'obsoleto', {

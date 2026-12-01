@@ -183,6 +183,13 @@ export function formatDayMonth(iso: string | null | undefined): string {
   return `${p.d} ${MONTHS[p.m - 1]}`
 }
 
+/** "1 dic 2026" */
+export function formatDayMonthYear(iso: string | null | undefined): string {
+  const p = parseISO(iso)
+  if (!p) return '—'
+  return `${p.d} ${MONTHS[p.m - 1]} ${p.y}`
+}
+
 /** "26/11" */
 export function formatDayMonthNumeric(iso: string | null | undefined): string {
   const p = parseISO(iso)

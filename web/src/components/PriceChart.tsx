@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent, RefObject } from 'react'
+import type { KeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import {
   dayNumber,
   formatDayMonth,
@@ -121,6 +121,10 @@ export default function PriceChart({
   const [drawn, setDrawn] = useState(false)
   const [hover, setHover] = useState<HoverState | null>(null)
   const [active, setActive] = useState<number | null>(null)
+  // En táctil el tooltip queda fijado hasta el siguiente toque fuera.
+  const [pinned, setPinned] = useState(false)
+  const tooltipRef = useRef<HTMLDivElement>(null)
+  const [tooltipWidth, setTooltipWidth] = useState(0)
 
   const series = useMemo(() => normalizePoints(points), [points])
 
@@ -143,6 +147,15 @@ export default function PriceChart({
     observer.observe(node)
     return () => observer.disconnect()
   }, [])
+
+  // Mide el tooltip para mantenerlo dentro del contenedor (móvil 390px).
+  useEffect(() => {
+    if (!hover) return
+    const node = tooltipRef.current
+    if (!node) return
+    const next = node.offsetWidth
+    if (next && Math.abs(next - tooltipWidth) > 0.5) setTooltipWidth(next)
+  }, [hover, tooltipWidth])
 
   const layout = useMemo(() => {
     const margin = isMobile
@@ -347,6 +360,32 @@ export default function PriceChart({
   const clearHover = () => {
     setHover(null)
     setActive(null)
+    setPinned(false)
+  }
+
+  const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const coarse = event.pointerType === 'touch' || event.pointerType === 'pen'
+    if (coarse) {
+      // Un toque fija el tooltip; el siguiente toque fuera lo cierra.
+      if (pinned) {
+        clearHover()
+        return
+      }
+      hoverFromPointer(event.clientX, event.clientY)
+      setPinned(true)
+      return
+    }
+    hoverFromPointer(event.clientX, event.clientY)
+  }
+
+  const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const coarse = event.pointerType === 'touch' || event.pointerType === 'pen'
+    if (pinned || coarse) return
+    hoverFromPointer(event.clientX, event.clientY)
+  }
+
+  const onPointerLeave = () => {
+    if (!pinned) clearHover()
   }
 
   const onKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
@@ -395,6 +434,21 @@ export default function PriceChart({
         }`
       : ''
 
+  const tooltipPad = 8
+  const tooltipHalf = (tooltipWidth || 168) / 2
+  let tooltipLeft = 0
+  let tooltipTransform = 'translateX(-50%)'
+  if (hover) {
+    tooltipLeft = hover.x
+    if (hover.x - tooltipHalf < tooltipPad) {
+      tooltipLeft = tooltipPad
+      tooltipTransform = 'translateX(0)'
+    } else if (hover.x + tooltipHalf > width - tooltipPad) {
+      tooltipLeft = width - tooltipPad
+      tooltipTransform = 'translateX(-100%)'
+    }
+  }
+
   if (!width) {
     return <div ref={containerRef} className="chart" style={{ height: svgHeight }} aria-hidden="true" />
   }
@@ -418,12 +472,10 @@ export default function PriceChart({
         data-domain-end={layout.domainEnd}
         data-axis-min={layout.axis.min}
         data-axis-max={layout.axis.max}
-        onPointerMove={(event) => hoverFromPointer(event.clientX, event.clientY)}
-        onPointerDown={(event) => {
-          hoverFromPointer(event.clientX, event.clientY)
-        }}
-        onPointerLeave={clearHover}
-        onPointerCancel={clearHover}
+        onPointerMove={onPointerMove}
+        onPointerDown={onPointerDown}
+        onPointerLeave={onPointerLeave}
+        onPointerCancel={onPointerLeave}
         onKeyDown={onKeyDown}
         onBlur={clearHover}
       >
@@ -639,16 +691,9 @@ export default function PriceChart({
 
       {hover && activePoint && (
         <div
-          className="chart-tooltip"
-          style={{
-            left: hover.x,
-            transform:
-              hover.x < 100
-                ? 'translateX(0)'
-                : hover.x > width - 100
-                  ? 'translateX(-100%)'
-                  : 'translateX(-50%)',
-          }}
+          ref={tooltipRef}
+          className={`chart-tooltip${pinned ? ' is-pinned' : ''}`}
+          style={{ left: tooltipLeft, transform: tooltipTransform }}
         >
           <div className="chart-tooltip__date">{formatFullDate(activePoint.date)}</div>
           <div className="chart-tooltip__price">{formatPrice2(activePoint.value)}</div>

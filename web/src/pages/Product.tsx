@@ -6,17 +6,17 @@ import Price from '../components/Price'
 import PvprLine from '../components/PvprLine'
 import ProductCard from '../components/ProductCard'
 import type { Product as ProductModel } from '../lib/data'
-import { isAtHistoricalMin } from '../lib/data'
+import { isAtHistoricalMin, isSignificantMovement } from '../lib/data'
 import {
   dayNumber,
   daysBetween,
   formatDate,
   formatDayMonth,
   formatDayMonthNumeric,
+  formatDayMonthYear,
   formatGapRange,
   formatNumber,
   formatPercent,
-  formatPrice,
   formatSignedPrice,
   isoFromDay,
   plural,
@@ -42,6 +42,7 @@ type HistoryRow =
       kind: 'price'
       date: string
       value: number
+      deltaAbs: number | null
       pct: number | null
       pvprPct: number | null
       availability: string
@@ -61,11 +62,24 @@ export default function Product({
   onBack,
 }: ProductProps) {
   const [showPvpr, setShowPvpr] = useState(false)
+  const [showAllHistory, setShowAllHistory] = useState(false)
+  const [isMobileHistory, setIsMobileHistory] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches
+  )
   const sku = product?.sku ?? ''
 
   useEffect(() => {
     setShowPvpr(false)
+    setShowAllHistory(false)
   }, [sku])
+
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 639px)')
+    const update = () => setIsMobileHistory(query.matches)
+    update()
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
 
   if (!product) {
     return (
@@ -130,6 +144,7 @@ export default function Product({
       kind: 'price',
       date,
       value,
+      deltaAbs: previous ? value - previous[1] : null,
       pct: previous && previous[1] ? ((value - previous[1]) / previous[1]) * 100 : null,
       pvprPct:
         product.pvpr !== null && product.pvpr > 0
@@ -140,6 +155,22 @@ export default function Product({
   }
   historyRows.reverse()
   const recordCount = historyRows.filter((row) => row.kind === 'price').length
+
+  // En móvil se muestran las 10 observaciones más recientes, conservando los
+  // huecos que caen entre ellas; "Ver todo" revela el resto.
+  const visibleHistoryRows: HistoryRow[] = []
+  if (isMobileHistory && !showAllHistory) {
+    let priceCount = 0
+    for (const row of historyRows) {
+      if (row.kind === 'price') {
+        if (priceCount === 10) break
+        priceCount += 1
+      }
+      visibleHistoryRows.push(row)
+    }
+  } else {
+    visibleHistoryRows.push(...historyRows)
+  }
 
   const price = product.currentPrice
   const candidates = products
@@ -309,7 +340,7 @@ export default function Product({
               <div className="stat">
                 <span className="stat__key">Mínimo histórico</span>
                 <span className="stat__value">
-                  {formatPrice(product.minPriceHistorico, 'kpi')}
+                  <Price value={product.minPriceHistorico} />
                 </span>
                 <span className="stat__note">
                   {atMin ? 'Precio actual en mínimo' : 'Mejor precio registrado'}
@@ -318,7 +349,7 @@ export default function Product({
               <div className="stat">
                 <span className="stat__key">Máximo histórico</span>
                 <span className="stat__value">
-                  {formatPrice(product.maxPriceHistorico, 'kpi')}
+                  <Price value={product.maxPriceHistorico} />
                 </span>
                 <span className="stat__note">Precio más alto observado</span>
               </div>
@@ -351,62 +382,105 @@ export default function Product({
           </div>
           {recordCount > 0 ? (
             <>
-              <div className="history-table-wrap">
-                <table className="history-table">
-                  <colgroup>
-                    <col style={{ width: '18%' }} />
-                    <col style={{ width: '18%' }} />
-                    <col style={{ width: '16%' }} />
-                    <col style={{ width: '20%' }} />
-                    <col style={{ width: '28%' }} />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th scope="col">Fecha</th>
-                      <th scope="col">Precio</th>
-                      <th scope="col">Variación</th>
-                      <th scope="col">vs PVPR</th>
-                      <th scope="col">Disponibilidad</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {historyRows.map((row, index) =>
-                      row.kind === 'gap' ? (
-                        <tr className="history-table__gap" key={`gap-${row.label}`}>
-                          <td colSpan={5}>{row.label}</td>
-                        </tr>
-                      ) : (
-                        <tr
-                          className={index === 0 ? 'is-latest' : undefined}
-                          key={`${row.date}-${index}`}
-                        >
-                          <td>{formatDate(row.date)}</td>
-                          <td className="history-table__price">
-                            <Price value={row.value} cents="80" />
-                          </td>
-                          <td>
-                            {row.pct === null ? (
-                              <span className="history-table__flat">—</span>
-                            ) : (
-                              <span
-                                className={`history-table__delta ${
-                                  row.pct < 0 ? 'is-down' : row.pct > 0 ? 'is-up' : 'is-flat'
-                                }`}
-                              >
-                                {formatPercent(row.pct)}
-                              </span>
-                            )}
-                          </td>
-                          <td className="history-table__pvpr">
-                            {row.pvprPct === null ? '—' : formatPercent(row.pvprPct)}
-                          </td>
-                          <td>{row.availability}</td>
-                        </tr>
-                      )
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              {isMobileHistory ? (
+                <div className="history-list">
+                  {visibleHistoryRows.map((row, index) =>
+                    row.kind === 'gap' ? (
+                      <div className="history-list__gap" key={`gap-${row.label}`}>
+                        {row.label}
+                      </div>
+                    ) : (
+                      <div
+                        className={`history-list__row${index === 0 ? ' is-latest' : ''}`}
+                        key={`${row.date}-${index}`}
+                      >
+                        <div className="history-list__left">
+                          <span className="history-list__date">{formatDayMonthYear(row.date)}</span>
+                          <span className="history-list__availability">{row.availability}</span>
+                        </div>
+                        <div className="history-list__right">
+                          <span className="history-list__price">
+                            <Price value={row.value} />
+                          </span>
+                          {row.deltaAbs === null ? (
+                            <span className="history-list__flat">Primera observación</span>
+                          ) : isSignificantMovement(row.deltaAbs, row.pct) ? (
+                            <ChipDelta pct={row.pct} abs={row.deltaAbs} />
+                          ) : (
+                            <span className="history-list__flat">Sin cambios</span>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  )}
+                  {recordCount > 10 && !showAllHistory && (
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--md history-list__more"
+                      onClick={() => setShowAllHistory(true)}
+                    >
+                      Ver todo ({formatNumber(recordCount)})
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="history-table-wrap">
+                  <table className="history-table">
+                    <colgroup>
+                      <col style={{ width: '18%' }} />
+                      <col style={{ width: '18%' }} />
+                      <col style={{ width: '16%' }} />
+                      <col style={{ width: '20%' }} />
+                      <col style={{ width: '28%' }} />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th scope="col">Fecha</th>
+                        <th scope="col">Precio</th>
+                        <th scope="col">Variación</th>
+                        <th scope="col">vs PVPR</th>
+                        <th scope="col">Disponibilidad</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {historyRows.map((row, index) =>
+                        row.kind === 'gap' ? (
+                          <tr className="history-table__gap" key={`gap-${row.label}`}>
+                            <td colSpan={5}>{row.label}</td>
+                          </tr>
+                        ) : (
+                          <tr
+                            className={index === 0 ? 'is-latest' : undefined}
+                            key={`${row.date}-${index}`}
+                          >
+                            <td>{formatDate(row.date)}</td>
+                            <td className="history-table__price">
+                              <Price value={row.value} cents="80" />
+                            </td>
+                            <td>
+                              {row.pct === null ? (
+                                <span className="history-table__flat">—</span>
+                              ) : (
+                                <span
+                                  className={`history-table__delta ${
+                                    row.pct < 0 ? 'is-down' : row.pct > 0 ? 'is-up' : 'is-flat'
+                                  }`}
+                                >
+                                  {formatPercent(row.pct)}
+                                </span>
+                              )}
+                            </td>
+                            <td className="history-table__pvpr">
+                              {row.pvprPct === null ? '—' : formatPercent(row.pvprPct)}
+                            </td>
+                            <td>{row.availability}</td>
+                          </tr>
+                        )
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               <p className="history-note">
                 El precio mostrado es el último observado en PcComponentes, con IVA incluido.
                 {product.isDiscontinued
