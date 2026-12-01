@@ -1103,6 +1103,10 @@
     "name": "PcCom Work Intel Core i5-12400 / 32GB / 1TB SSD V4",
     "url": "https://www.pccomponentes.com/pccom-work-intel-core-i5-12400-32gb-1tb-ssd-v4"
   },
+  "11034620": {
+    "name": "PcCom Work Intel Core i7-12700 / 32GB / 1TB SSD V4",
+    "url": "https://www.pccomponentes.com/pccom-work-intel-core-i7-12700-32gb-1tb-ssd-v4"
+  },
   "11037088": {
     "name": "PC Sobremesa IBUYPOWER Fighter Pure Plus AMD Ryzen 7 5700X 32GB 1TB SSD RTX 5070 Windows 11 Pro WiFi 5",
     "url": "https://www.pccomponentes.com/pc-sobremesa-ibuypower-fighter-pure-plus-amd-ryzen-7-5700x-32gb-1tb-ssd-rtx-5070-windows-11-pro-wifi-5"
@@ -1787,6 +1791,10 @@
     "name": "PC Sobremesa NeoPC Intel Core i9-14900KF 16GB 2TB SSD RTX 5070 Windows 11 Monitor 34\"",
     "url": "https://www.pccomponentes.com/pc-sobremesa-neopc-intel-core-i9-14900kf-16gb-2tb-ssd-rtx-5070-windows-11-monitor-34"
   },
+  "11097479": {
+    "name": "PcCom Work Intel Core i3-14100 / 16GB / 500GB SSD",
+    "url": "https://www.pccomponentes.com/pccom-work-intel-core-i3-14100-16gb-500gb-ssd"
+  },
   "11097493": {
     "name": "PC Sobremesa NeoPC Iota Intel Core i9-14900KF 16GB 1TB SSD RTX 5070 Windows 11 Pro Monitor 34\"",
     "url": "https://www.pccomponentes.com/pc-sobremesa-neopc-iota-intel-core-i9-14900kf-16gb-1tb-ssd-rtx-5070-windows-11-pro-monitor-34"
@@ -2370,6 +2378,10 @@
   "11146822": {
     "name": "PcCom Imperial Intel Core i7-14700KF / 32GB / 1TB SSD / RTX 5070 / Windows 11 Home",
     "url": "https://www.pccomponentes.com/pccom-imperial-intel-core-i7-14700kf-32gb-1tb-ssd-rtx-5070-windows-11-home"
+  },
+  "11146886": {
+    "name": "PcCom Imperial AMD Ryzen 7 9800X3D / 32GB / 1TB SSD / RTX 5070 Blanco / Windows 11 Home",
+    "url": "https://www.pccomponentes.com/pccom-imperial-amd-ryzen-7-9800x3d-32gb-1tb-ssd-rtx-5070-blanco-windows-11-home"
   },
   "11163940": {
     "name": "PcCom Imperial AMD Ryzen 7 7800X3D / 32GB / 1TB SSD / RTX 5070 V2 / Windows 11 Home",
