@@ -13,3 +13,4 @@ __pycache__/
 *.py[cod]
 browser-profile/
 debug/
+data_backup_*/

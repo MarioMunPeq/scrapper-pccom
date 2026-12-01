@@ -381,9 +381,10 @@ try {
   console.warn('No se pudo leer products.json', error.message)
 }
 
-// Universo: SKUs del histórico con metadatos disponibles.
+// Universo: SKUs del histórico con metadatos disponibles y nombre de RTX 5070
+// (nunca Ti). Así un fallo del scraper no puede colar otros modelos en la web.
+const RTX_5070_RE = /rtx\s*-?\s*5070(?!\s*-?\s*ti\b)/i
 const skuSetFromHistory = [...new Set(historyRows.map((r) => String(r.sku)))]
-const historySkus = skuSetFromHistory.filter((sku) => metadata[sku])
 const missingMetadata = skuSetFromHistory.filter((sku) => !metadata[sku])
 if (missingMetadata.length) {
   console.warn(
@@ -391,6 +392,16 @@ if (missingMetadata.length) {
   )
   for (const sku of missingMetadata) console.warn(`  - ${sku}`)
 }
+const notRtx5070 = skuSetFromHistory.filter(
+  (sku) => metadata[sku] && !RTX_5070_RE.test(metadata[sku].name || '')
+)
+if (notRtx5070.length) {
+  console.warn(`SKUs del histórico sin RTX 5070 en el nombre (se omiten): ${notRtx5070.length}`)
+  for (const sku of notRtx5070) console.warn(`  - ${sku} · ${metadata[sku].name}`)
+}
+const historySkus = skuSetFromHistory.filter(
+  (sku) => metadata[sku] && RTX_5070_RE.test(metadata[sku].name || '')
+)
 
 const allDates = [...new Set(historyRows.map((row) => row.fecha))].sort()
 const latestDate = allDates.length ? allDates[allDates.length - 1] : null

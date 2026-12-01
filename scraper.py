@@ -127,6 +127,10 @@ SPEC_REGEX = {
 # "Titan", "Fireborn", etc.
 RTX_5070_TI_RE = re.compile(r"5070\s*[-]?\s*ti\b", re.IGNORECASE)
 
+# Filtro principal: solo PCs con RTX 5070 (admite "RTX 5070", "RTX5070" y
+# "RTX-5070") y nunca "5070 Ti". Todo lo demás se descarta.
+RTX_5070_RE = re.compile(r"rtx\s*-?\s*5070(?!\s*-?\s*ti\b)", re.IGNORECASE)
+
 GRID_SELECTOR = "#product-listing-product-grid"
 CARD_SELECTOR = f"{GRID_SELECTOR} a[data-product-id]"
 
@@ -200,6 +204,11 @@ def format_price(value: float | None) -> str:
 def is_rtx_5070_ti(name: str) -> bool:
     """True solo si el nombre contiene una RTX 5070 Ti real."""
     return bool(RTX_5070_TI_RE.search(name or ""))
+
+
+def is_rtx_5070(name: str) -> bool:
+    """True si el nombre corresponde a una RTX 5070 (nunca a una Ti)."""
+    return bool(RTX_5070_RE.search(name or ""))
 
 
 def extract_specifications(name: str) -> dict[str, str]:
@@ -318,6 +327,7 @@ class ScraperError(RuntimeError):
         products: list[Product] | None = None,
         ti_products: list[Product] | None = None,
         skipped: list[str] | None = None,
+        rejected: list[Product] | None = None,
         pages_scraped: int = 0,
         stats: "ScrapeStats | None" = None,
     ) -> None:
@@ -325,6 +335,7 @@ class ScraperError(RuntimeError):
         self.products = products or []
         self.ti_products = ti_products or []
         self.skipped = skipped or []
+        self.rejected = rejected or []
         self.pages_scraped = pages_scraped
         self.stats = stats
 
@@ -523,11 +534,12 @@ def scrape() -> tuple:
     Ejecuta el scrapeo completo de la lista de productos de RTX 5070.
 
     Returns:
-        tuple: (products, ti_products, skipped, stats)
+        tuple: (products, ti_products, skipped, rejected, stats)
     """
     products = []
     ti_products = []
     skipped = []
+    rejected = []
     stats = ScrapeStats()
     seen_skus: set[str] = set()
 
@@ -666,8 +678,10 @@ def scrape() -> tuple:
                         # Detección estricta: "Ultimate" o "Titan" no son Ti.
                         if is_rtx_5070_ti(product.name):
                             ti_products.append(product)
-                        else:
+                        elif is_rtx_5070(product.name):
                             products.append(product)
+                        else:
+                            rejected.append(product)
                 except Exception:
                     skipped.append(sku or f'card-{i}')
 
@@ -729,6 +743,7 @@ def scrape() -> tuple:
             products=products,
             ti_products=ti_products,
             skipped=skipped,
+            rejected=rejected,
             pages_scraped=stats.pages_scraped,
             stats=stats,
         )
@@ -754,6 +769,7 @@ def scrape() -> tuple:
         sorted(products, key=lambda product: product.name.lower()),
         sorted(ti_products, key=lambda product: product.name.lower()),
         skipped,
+        rejected,
         stats,
     )
 
@@ -1281,7 +1297,7 @@ def persist_run(
         return 3
 
     try:
-        metadata = save_products_metadata([*unique_products, *ti_products])
+        metadata = save_products_metadata(unique_products)
         summary = save_run(unique_products, now=now)
     except OSError as exc:
         print(f"\n[ERROR] No se pudo guardar: {exc}", file=sys.stderr)
@@ -1394,12 +1410,12 @@ def _product_from_json_item(item: dict) -> Product | None:
 
 
 def load_scrape_json(path: Path) -> tuple[
-    list[Product], list[Product], list[str], ScrapeStats, str | None, str | None
+    list[Product], list[Product], list[str], list[Product], ScrapeStats, str | None, str | None
 ]:
     """
-    Carga un JSON de productos y los reclasifica con la regex estricta de Ti.
+    Carga un JSON de productos y los reclasifica con las regex de 5070/Ti.
 
-    Devuelve (products, ti_products, skipped, stats, fecha, hora).
+    Devuelve (products, ti_products, skipped, rejected, stats, fecha, hora).
     """
     try:
         raw = path.read_text(encoding="utf-8")
@@ -1415,6 +1431,7 @@ def load_scrape_json(path: Path) -> tuple[
 
     products: list[Product] = []
     ti_products: list[Product] = []
+    rejected: list[Product] = []
     seen: set[str] = set()
     for item in items:
         product = _product_from_json_item(item)
@@ -1426,8 +1443,10 @@ def load_scrape_json(path: Path) -> tuple[
             seen.add(product.sku)
         if is_rtx_5070_ti(product.name):
             ti_products.append(product)
-        else:
+        elif is_rtx_5070(product.name):
             products.append(product)
+        else:
+            rejected.append(product)
 
     skipped_raw = meta.get("skipped")
     skipped = (
@@ -1470,7 +1489,8 @@ def load_scrape_json(path: Path) -> tuple[
 
     products.sort(key=lambda product: product.name.lower())
     ti_products.sort(key=lambda product: product.name.lower())
-    return products, ti_products, skipped, stats, fecha, hora
+    rejected.sort(key=lambda product: product.name.lower())
+    return products, ti_products, skipped, rejected, stats, fecha, hora
 
 
 def timestamp_from_json(fecha: str | None, hora: str | None) -> datetime:
@@ -1493,8 +1513,10 @@ def print_results(
     partial: bool = False,
     *,
     saving: bool = True,
+    rejected=None,
 ) -> None:
     """Imprime los resultados del scrapeo en la consola."""
+    rejected = rejected or []
     print("pc-price-tracker · PCs de sobremesa con RTX 5070 · PcComponentes")
     print(f"Listado: {BASE_URL}")
     if partial:
@@ -1544,6 +1566,11 @@ def print_results(
             print(f"  {product.sku} · {product.name}")
     else:
         print("RTX 5070 Ti detectadas (0): ninguna")
+
+    print()
+    print(f"Otros descartados (sin RTX 5070): {len(rejected)}")
+    for product in rejected:
+        print(f"  {product.sku} · {product.name}")
 
     print()
     print("-" * 100)
@@ -1662,7 +1689,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.from_json:
         try:
-            products, ti_products, skipped, stats, fecha, hora = load_scrape_json(
+            products, ti_products, skipped, rejected, stats, fecha, hora = load_scrape_json(
                 args.from_json
             )
         except (OSError, ValueError) as exc:
@@ -1676,6 +1703,7 @@ def main(argv: list[str] | None = None) -> int:
             stats,
             time.monotonic() - started,
             saving=not args.no_save,
+            rejected=rejected,
         )
 
         if args.no_save:
@@ -1690,7 +1718,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     try:
-        products, ti_products, skipped, stats = scrape()
+        products, ti_products, skipped, rejected, stats = scrape()
     except ScraperError as exc:
         print(f"\n[ERROR] {exc}", file=sys.stderr)
         print(
@@ -1717,6 +1745,7 @@ def main(argv: list[str] | None = None) -> int:
                 time.monotonic() - started,
                 partial=True,
                 saving=False,
+                rejected=exc.rejected,
             )
         return 2
     except PlaywrightError as exc:
@@ -1736,6 +1765,7 @@ def main(argv: list[str] | None = None) -> int:
         stats,
         time.monotonic() - started,
         saving=not args.no_save,
+        rejected=rejected,
     )
 
     if args.no_save:

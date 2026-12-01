@@ -1219,7 +1219,6 @@ fecha,hora,sku,precio,precio_anterior,descuento,disponibilidad
 2026-11-26,09:26:55,11132447,1899.00,2139.00,11,Entrega mañana
 2026-11-26,09:26:55,11138646,3802.97,,,"Entrega a partir del jueves, 3 de diciembre"
 2026-11-26,09:26:55,11139505,599.00,899.01,33,Entrega mañana
-2026-11-26,09:26:55,11139561,1599.00,1879.00,15,Entrega mañana
 2026-11-26,09:26:55,11142356,3050.80,3223.94,5,"Entrega a partir del viernes, 27 de noviembre"
 2026-11-26,09:26:55,11142370,2749.99,2999.00,8,"Entrega a partir del viernes, 27 de noviembre"
 2026-11-26,09:26:55,11142397,2199.99,2409.00,9,"Entrega a partir del viernes, 27 de noviembre"
@@ -2228,7 +2227,6 @@ fecha,hora,sku,precio,precio_anterior,descuento,disponibilidad
 2026-11-28,09:41:47,11032123,1949.99,2229.99,13,"Entrega a partir del miércoles, 2 de diciembre"
 2026-11-28,09:41:47,11034011,2050.24,2239.97,8,"Entrega a partir del martes, 1 de diciembre"
 2026-11-28,09:41:47,11034027,2122.84,2326.17,9,"Entrega a partir del martes, 1 de diciembre"
-2026-11-28,09:41:47,11034575,659.00,799.00,18,"Entrega el lunes, 30 de noviembre"
 2026-11-28,09:41:47,11037088,2129.00,2299.00,7,"Entrega a partir del jueves, 3 de diciembre"
 2026-11-28,09:41:47,11037103,1999.00,2299.00,13,"Entrega a partir del jueves, 3 de diciembre"
 2026-11-28,09:41:47,11042605,2366.11,2772.42,15,"Entrega a partir del miércoles, 2 de diciembre"
@@ -3169,7 +3167,6 @@ fecha,hora,sku,precio,precio_anterior,descuento,disponibilidad
 2026-11-29,09:44:53,11132447,1899.00,2139.00,11,Entrega mañana
 2026-11-29,09:44:53,11138646,3803.00,,,"Entrega a partir del lunes, 7 de diciembre"
 2026-11-29,09:44:53,11139505,639.00,899.00,29,"Entrega a partir del martes, 15 de diciembre"
-2026-11-29,09:44:53,11139561,1669.00,1879.00,11,Entrega mañana
 2026-11-29,09:44:53,11141911,3412.56,,,"Entrega a partir del lunes, 7 de diciembre"
 2026-11-29,09:44:53,11142356,3050.80,3223.94,5,"Entrega a partir del martes, 1 de diciembre"
 2026-11-29,09:44:53,11142370,2749.99,2999.00,8,"Entrega a partir del martes, 1 de diciembre"
@@ -3494,7 +3491,6 @@ fecha,hora,sku,precio,precio_anterior,descuento,disponibilidad
 2026-11-30,08:30:05,11026529,2149.00,2589.99,17,"Entrega a partir del martes, 8 de diciembre"
 2026-11-30,08:30:05,11034011,2050.24,2239.97,8,"Entrega a partir del martes, 1 de diciembre"
 2026-11-30,08:30:05,11034027,2122.84,2326.17,9,"Entrega a partir del martes, 1 de diciembre"
-2026-11-30,08:30:05,11034575,659.00,799.00,18,Entrega mañana
 2026-11-30,08:30:05,11037088,2129.00,2299.00,7,"Entrega a partir del jueves, 3 de diciembre"
 2026-11-30,08:30:05,11037103,1999.00,2299.00,13,"Entrega a partir del jueves, 3 de diciembre"
 2026-11-30,08:30:05,11042605,2366.11,2772.42,15,"Entrega a partir del jueves, 3 de diciembre"
@@ -3741,7 +3737,6 @@ fecha,hora,sku,precio,precio_anterior,descuento,disponibilidad
 2026-11-30,08:30:05,11130991,2329.00,2799.00,17,Entrega mañana
 2026-11-30,08:30:05,11132447,1899.00,2139.00,11,Entrega mañana
 2026-11-30,08:30:05,11138646,3803.00,,,"Entrega a partir del lunes, 7 de diciembre"
-2026-11-30,08:30:05,11139561,1669.00,1879.00,11,Entrega mañana
 2026-11-30,08:30:05,11141911,3412.56,,,"Entrega a partir del lunes, 7 de diciembre"
 2026-11-30,08:30:05,11142356,3050.80,3223.94,5,"Entrega a partir del martes, 1 de diciembre"
 2026-11-30,08:30:05,11142370,2749.99,2999.00,8,"Entrega a partir del martes, 1 de diciembre"
@@ -4057,7 +4052,6 @@ fecha,hora,sku,precio,precio_anterior,descuento,disponibilidad
 2026-12-01,08:20:44,11026529,2199.00,2589.99,15,"Entrega a partir del martes, 8 de diciembre"
 2026-12-01,08:20:44,11034011,2050.24,2239.97,8,"Entrega a partir del miércoles, 2 de diciembre"
 2026-12-01,08:20:44,11034027,2122.84,2326.17,9,"Entrega a partir del miércoles, 2 de diciembre"
-2026-12-01,08:20:44,11034620,829.00,999.00,17,Entrega mañana
 2026-12-01,08:20:44,11037088,2129.00,2299.00,7,"Entrega a partir del viernes, 4 de diciembre"
 2026-12-01,08:20:44,11037103,1999.00,2299.00,13,"Entrega a partir del viernes, 4 de diciembre"
 2026-12-01,08:20:44,11042605,2366.11,2772.42,15,"Entrega a partir del viernes, 4 de diciembre"
@@ -4187,7 +4181,6 @@ fecha,hora,sku,precio,precio_anterior,descuento,disponibilidad
 2026-12-01,08:20:44,11096013,3419.08,3595.29,5,"Entrega a partir del miércoles, 2 de diciembre"
 2026-12-01,08:20:44,11096754,3510.16,3690.92,5,"Entrega a partir del miércoles, 2 de diciembre"
 2026-12-01,08:20:44,11096793,3153.76,3354.32,6,"Entrega a partir del miércoles, 2 de diciembre"
-2026-12-01,08:20:44,11097479,649.00,1074.79,40,Entrega mañana
 2026-12-01,08:20:44,11097493,3021.76,3189.39,5,"Entrega a partir del miércoles, 2 de diciembre"
 2026-12-01,08:20:44,11097521,3182.80,3388.88,6,"Entrega a partir del miércoles, 2 de diciembre"
 2026-12-01,08:20:44,11097542,3378.16,3564.84,5,"Entrega a partir del miércoles, 2 de diciembre"
@@ -4305,7 +4298,6 @@ fecha,hora,sku,precio,precio_anterior,descuento,disponibilidad
 2026-12-01,08:20:44,11130991,2329.00,2799.00,17,Entrega mañana
 2026-12-01,08:20:44,11132447,1899.00,2139.00,11,Entrega mañana
 2026-12-01,08:20:44,11138646,3803.11,,,"Entrega a partir del miércoles, 9 de diciembre"
-2026-12-01,08:20:44,11139561,1669.00,1879.00,11,Entrega mañana
 2026-12-01,08:20:44,11141911,3999.80,,,"Entrega a partir del miércoles, 9 de diciembre"
 2026-12-01,08:20:44,11142356,3050.80,3223.94,5,"Entrega a partir del miércoles, 2 de diciembre"
 2026-12-01,08:20:44,11142370,3079.99,,,"Entrega a partir del miércoles, 2 de diciembre"
