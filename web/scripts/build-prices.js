@@ -4,9 +4,8 @@
  * Lee data/history.csv y data/products.json desde la raíz del repositorio
  * (o desde la carpeta indicada por la variable de entorno DATA_DIR).
  *
- * Los metadatos que falten en products.json se completan con debug/last_scrape.json
- * (volcado íntegro del último scrape). Así ningún SKU observado en el último scrape
- * se pierde por no estar todavía en products.json.
+ * No depende de debug/: el universo son los SKUs del histórico que tengan
+ * metadatos en products.json. Los que no los tengan se omiten con aviso y lista.
  *
  * OUT_DIR permite escribir los JSON en otra carpeta (usado por los datasets
  * temporales de verificación). NUNCA inventa productos: solo usa datos reales.
@@ -29,7 +28,6 @@ const OUT_DATA_DIR = process.env.OUT_DIR
 const HISTORY_FILE = path.join(DATA_DIR, 'history.csv')
 const PRODUCTS_FILE = path.join(DATA_DIR, 'products.json')
 const PRODUCTS_FALLBACK = path.join(REPO_ROOT, 'data', 'products.json')
-const LAST_SCRAPE_FILE = path.join(REPO_ROOT, 'debug', 'last_scrape.json')
 
 const PRICES_OUTPUT = path.join(OUT_DATA_DIR, 'prices.json')
 const HISTORY_OUTPUT = path.join(OUT_DATA_DIR, 'history.json')
@@ -383,37 +381,14 @@ try {
   console.warn('No se pudo leer products.json', error.message)
 }
 
-// El volcado del último scrape completa SKUs que aún no están en products.json.
-// Solo se usa si su fecha existe en history.csv (nunca contamina datasets de prueba).
-let lastScrapeDump = null
-try {
-  if (fs.existsSync(LAST_SCRAPE_FILE)) {
-    lastScrapeDump = JSON.parse(fs.readFileSync(LAST_SCRAPE_FILE, 'utf-8'))
-    const dumpDate = String(lastScrapeDump.fecha || '').slice(0, 10)
-    const historyDates = new Set(historyRows.map((row) => row.fecha))
-    if (dumpDate && historyDates.has(dumpDate)) {
-      let added = 0
-      for (const item of [...(lastScrapeDump.products || []), ...(lastScrapeDump.ti_products || [])]) {
-        if (item && item.sku && item.name && !metadata[String(item.sku)]) {
-          addMetadata(metadata, item.sku, item.name, item.url)
-          added += 1
-        }
-      }
-      console.log(`Metadata completada desde debug/last_scrape.json: +${added} SKUs`)
-    } else {
-      console.log('debug/last_scrape.json no coincide con history.csv; se ignora')
-    }
-  }
-} catch (error) {
-  console.warn('No se pudo leer debug/last_scrape.json', error.message)
-}
-
 // Universo: SKUs del histórico con metadatos disponibles.
 const skuSetFromHistory = [...new Set(historyRows.map((r) => String(r.sku)))]
 const historySkus = skuSetFromHistory.filter((sku) => metadata[sku])
 const missingMetadata = skuSetFromHistory.filter((sku) => !metadata[sku])
 if (missingMetadata.length) {
-  console.warn(`SKUs sin metadatos (se omiten): ${missingMetadata.length}`)
+  console.warn(
+    `SKUs del histórico sin metadatos en products.json (se omiten): ${missingMetadata.length}`
+  )
   for (const sku of missingMetadata) console.warn(`  - ${sku}`)
 }
 

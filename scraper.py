@@ -73,6 +73,7 @@ def _env_data_dir() -> Path:
 DATA_DIR = _env_data_dir()
 PRODUCTS_FILE = DATA_DIR / "products.json"
 HISTORY_FILE = DATA_DIR / "history.csv"
+SCRAPES_FILE = DATA_DIR / "scrapes.csv"
 HISTORY_FIELDS = (
     "fecha",
     "hora",
@@ -82,6 +83,16 @@ HISTORY_FIELDS = (
     "descuento",
     "disponibilidad",
 )
+SCRAPES_FIELDS = (
+    "fecha",
+    "hora",
+    "productos_guardados",
+    "articulos_anunciados",
+    "paginas",
+)
+# Cobertura mínima frente al total que anuncia el listado. Por debajo de este
+# umbral la ejecución se considera incompleta y no debe contaminar el histórico.
+COVERAGE_THRESHOLD = 0.97
 
 # Volcado de seguridad con los productos recogidos, justo antes de guardar.
 DEBUG_DIR = Path(__file__).resolve().parent / "debug"
@@ -90,13 +101,14 @@ LAST_SCRAPE_FILE = DEBUG_DIR / "last_scrape.json"
 
 def configure_data_dir(path: str | Path | None) -> None:
     """Cambia el directorio de datos en tiempo de ejecución (--data-dir)."""
-    global DATA_DIR, PRODUCTS_FILE, HISTORY_FILE
+    global DATA_DIR, PRODUCTS_FILE, HISTORY_FILE, SCRAPES_FILE
     if path is None:
         DATA_DIR = _env_data_dir()
     else:
         DATA_DIR = Path(path).expanduser().resolve()
     PRODUCTS_FILE = DATA_DIR / "products.json"
     HISTORY_FILE = DATA_DIR / "history.csv"
+    SCRAPES_FILE = DATA_DIR / "scrapes.csv"
 
 # Nuevo: campos de especificaciones extraídas del nombre del producto
 SPEC_REGEX = {
@@ -949,22 +961,27 @@ def history_row(product: Product, fecha: str, hora: str) -> dict[str, str]:
     }
 
 
-def _write_history(rows: list[dict]) -> None:
-    """Escritura atómica del CSV (mismas columnas y CRLF que el histórico actual)."""
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    tmp_file = HISTORY_FILE.with_name(HISTORY_FILE.name + ".tmp")
+def _write_csv_atomic(path: Path, rows: list[dict], fields: tuple[str, ...]) -> None:
+    """Escritura atómica de un CSV con las columnas indicadas."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_file = path.with_name(path.name + ".tmp")
     try:
         with open(tmp_file, "w", encoding="utf-8", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=HISTORY_FIELDS)
+            writer = csv.DictWriter(f, fieldnames=fields)
             writer.writeheader()
             writer.writerows(rows)
-        tmp_file.replace(HISTORY_FILE)
+        tmp_file.replace(path)
     except Exception:
         try:
             tmp_file.unlink(missing_ok=True)
         except OSError:
             pass
         raise
+
+
+def _write_history(rows: list[dict]) -> None:
+    """Escritura atómica del CSV (mismas columnas y CRLF que el histórico actual)."""
+    _write_csv_atomic(HISTORY_FILE, rows, HISTORY_FIELDS)
 
 
 def save_run(products: list[Product], *, now: datetime | None = None) -> dict:
@@ -1062,6 +1079,220 @@ def _write_text_atomic(path: Path, text: str) -> None:
         except OSError:
             pass
         raise
+
+
+def load_products_metadata() -> dict[str, dict]:
+    """Lee data/products.json ({sku: {name, url}}) o devuelve {} si no existe."""
+    if not PRODUCTS_FILE.exists():
+        return {}
+    try:
+        with open(PRODUCTS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise OSError(f"No se pudo leer {PRODUCTS_FILE}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise OSError(f"{PRODUCTS_FILE} no es un objeto {{sku: ...}}")
+    return {str(sku): item for sku, item in data.items() if isinstance(item, dict)}
+
+
+def save_products_metadata(products: list[Product]) -> dict:
+    """
+    Añade o actualiza nombre y URL de TODOS los SKUs scrapeados.
+
+    - No borra SKUs que ya no aparecen en el listado.
+    - No toca ninguna otra clave del fichero.
+    - Escribe ordenado por SKU, con el mismo formato que data/products.json.
+    """
+    metadata = load_products_metadata()
+    before = len(metadata)
+    added = 0
+    updated = 0
+    skipped = 0
+
+    for product in products:
+        sku = (product.sku or "").strip()
+        name = (product.name or "").strip()
+        if not sku:
+            continue
+        if not name:
+            skipped += 1
+            continue
+        entry = {"name": name, "url": (product.url or "").strip()}
+        current = metadata.get(sku)
+        if current is None:
+            added += 1
+        elif current.get("name") != entry["name"] or current.get("url") != entry["url"]:
+            updated += 1
+        metadata[sku] = entry
+
+    changed = added + updated
+    if changed or not PRODUCTS_FILE.exists():
+        ordered = {sku: metadata[sku] for sku in sorted(metadata)}
+        _write_text_atomic(
+            PRODUCTS_FILE,
+            json.dumps(ordered, ensure_ascii=False, indent=2) + "\n",
+        )
+    print(
+        f"[{time.strftime('%H:%M:%S')}] 🗂️  products.json: {len(metadata)} SKUs "
+        f"({added} nuevos, {updated} actualizados"
+        + (f", {skipped} omitidos sin nombre" if skipped else "")
+        + ")"
+    )
+    return {
+        "metadata_total": len(metadata),
+        "metadata_before": before,
+        "metadata_added": added,
+        "metadata_updated": updated,
+        "metadata_skipped": skipped,
+        "products_file": str(PRODUCTS_FILE),
+    }
+
+
+def _dedupe_products(products: list[Product]) -> list[Product]:
+    unique: list[Product] = []
+    seen: set[str] = set()
+    for product in products:
+        if product.sku:
+            if product.sku in seen:
+                continue
+            seen.add(product.sku)
+        unique.append(product)
+    return unique
+
+
+def save_scrapes_row(
+    fecha: str,
+    hora: str,
+    productos_guardados: int,
+    articulos_anunciados: int | None,
+    paginas: int,
+) -> None:
+    """Añade (o reemplaza) la fila de este scrape en data/scrapes.csv."""
+    existing: list[dict] = []
+    if SCRAPES_FILE.exists():
+        try:
+            with open(SCRAPES_FILE, "r", encoding="utf-8-sig", newline="") as f:
+                reader = csv.DictReader(f)
+                if reader.fieldnames and tuple(reader.fieldnames) != SCRAPES_FIELDS:
+                    raise OSError(
+                        f"{SCRAPES_FILE} no tiene las columnas esperadas "
+                        f"({', '.join(SCRAPES_FIELDS)})"
+                    )
+                existing = [row for row in reader if row.get("fecha")]
+        except (OSError, csv.Error) as exc:
+            raise OSError(f"No se pudo leer {SCRAPES_FILE}: {exc}") from exc
+
+    existing = [
+        row
+        for row in existing
+        if not (row.get("fecha") == fecha and row.get("hora") == hora)
+    ]
+    existing.append(
+        {
+            "fecha": fecha,
+            "hora": hora,
+            "productos_guardados": str(productos_guardados),
+            "articulos_anunciados": (
+                "" if articulos_anunciados is None else str(articulos_anunciados)
+            ),
+            "paginas": str(paginas),
+        }
+    )
+    existing.sort(key=lambda row: (row.get("fecha", ""), row.get("hora", "")))
+    _write_csv_atomic(SCRAPES_FILE, existing, SCRAPES_FIELDS)
+
+
+def check_coverage(
+    productos_guardados: int,
+    articulos_anunciados: int | None,
+    force: bool,
+) -> bool:
+    """
+    Comprueba que lo guardado cubre ≥97 % de lo anunciado.
+
+    Devuelve True si se puede guardar. Si no se pudo leer el total anunciado,
+    avisa y deja guardar como siempre.
+    """
+    if articulos_anunciados is None or articulos_anunciados <= 0:
+        print(
+            f"[{time.strftime('%H:%M:%S')}] ⚠️  No se pudo leer el total anunciado; "
+            "se guarda como hasta ahora.",
+            file=sys.stderr,
+        )
+        return True
+
+    ratio = productos_guardados / articulos_anunciados
+    threshold = articulos_anunciados * COVERAGE_THRESHOLD
+    if productos_guardados < threshold:
+        print(
+            "[AVISO] Cobertura insuficiente: "
+            f"{productos_guardados} productos guardados de {articulos_anunciados} "
+            f"anunciados ({ratio * 100:.1f} % < {COVERAGE_THRESHOLD * 100:.0f} %).",
+            file=sys.stderr,
+        )
+        if not force:
+            print(
+                "  No se escriben history.csv ni products.json. "
+                "Usa --force para guardar igualmente.",
+                file=sys.stderr,
+            )
+            return False
+        print("  Se guarda igualmente por --force.", file=sys.stderr)
+    return True
+
+
+def persist_run(
+    products: list[Product],
+    ti_products: list[Product],
+    stats: ScrapeStats | None,
+    *,
+    now: datetime,
+    force: bool,
+) -> int:
+    """Valida cobertura y guarda scrapes.csv, products.json y history.csv."""
+    unique_products = _dedupe_products(products)
+    productos_guardados = len(unique_products)
+    articulos_anunciados = stats.listing_total if stats else None
+    paginas = stats.pages_scraped if stats else 0
+
+    can_save = check_coverage(productos_guardados, articulos_anunciados, force)
+
+    fecha_str = now.strftime("%Y-%m-%d")
+    hora_str = now.strftime("%H:%M:%S")
+    try:
+        save_scrapes_row(
+            fecha_str,
+            hora_str,
+            productos_guardados,
+            articulos_anunciados,
+            paginas,
+        )
+        print(f"[{time.strftime('%H:%M:%S')}] 🧾 scrapes.csv actualizado: {SCRAPES_FILE}")
+    except OSError as exc:
+        print(f"\n[AVISO] No se pudo escribir {SCRAPES_FILE}: {exc}", file=sys.stderr)
+
+    if not unique_products:
+        print(
+            "\n[AVISO] No hay productos RTX 5070 (sin Ti).",
+            file=sys.stderr,
+        )
+        return 0 if can_save else 3
+    if not can_save:
+        return 3
+
+    try:
+        metadata = save_products_metadata([*unique_products, *ti_products])
+        summary = save_run(unique_products, now=now)
+    except OSError as exc:
+        print(f"\n[ERROR] No se pudo guardar: {exc}", file=sys.stderr)
+        return 1
+
+    summary.update(metadata)
+    summary["articulos_anunciados"] = articulos_anunciados
+    summary["paginas"] = paginas
+    summary["scrapes_file"] = str(SCRAPES_FILE)
+    print_save_summary(summary)
+    return 0
 
 
 def dump_last_scrape(
@@ -1342,6 +1573,18 @@ def print_save_summary(summary: dict) -> None:
     print("-" * 50)
     print(f"Fecha: {summary.get('date', 'N/A')} {summary.get('time', '')}".rstrip())
     print(f"Productos guardados: {summary.get('total_products', 0)}")
+    anunciados = summary.get("articulos_anunciados")
+    if anunciados:
+        guardados = summary.get("total_products", 0)
+        print(f"Artículos anunciados: {anunciados}")
+        print(f"Cobertura: {guardados / anunciados * 100:.1f} %")
+    meta_total = summary.get("metadata_total")
+    if meta_total is not None:
+        print(
+            f"SKUs en products.json: {meta_total} "
+            f"({summary.get('metadata_added', 0)} nuevos, "
+            f"{summary.get('metadata_updated', 0)} actualizados)"
+        )
     print(f"SKUs nuevos: {summary.get('new_skus', 0)}")
     print(f"Filas reemplazadas del mismo día: {summary.get('replaced_rows', 0)}")
     print(f"Filas en histórico: {summary.get('history_rows', 0)}")
@@ -1364,6 +1607,14 @@ def main(argv: list[str] | None = None) -> int:
         "--no-save",
         action="store_true",
         help="No guarda el histórico: solo muestra la tabla por consola.",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help=(
+            "Guarda aunque la cobertura sea inferior al 97 %% del total anunciado "
+            "por el listado."
+        ),
     )
     parser.add_argument(
         "--headless",
@@ -1429,25 +1680,14 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.no_save:
             return 0
-        if not products:
-            print(
-                "\n[AVISO] El JSON no contiene productos RTX 5070 (sin Ti); "
-                "no se guarda el histórico.",
-                file=sys.stderr,
-            )
-            return 0
 
-        try:
-            summary = save_run(products, now=timestamp_from_json(fecha, hora))
-        except OSError as exc:
-            print(
-                f"\n[ERROR] No se pudo guardar el histórico: {exc}",
-                file=sys.stderr,
-            )
-            return 1
-
-        print_save_summary(summary)
-        return 0
+        return persist_run(
+            products,
+            ti_products,
+            stats,
+            now=timestamp_from_json(fecha, hora),
+            force=args.force,
+        )
 
     try:
         products, ti_products, skipped, stats = scrape()
@@ -1501,13 +1741,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.no_save:
         return 0
 
-    if not products:
-        print(
-            "\n[AVISO] No hay productos con RTX 5070; no se guarda el histórico.",
-            file=sys.stderr,
-        )
-        return 0
-
     # Volcado de seguridad justo antes de guardar: si el guardado falla, el
     # scrapeo de varios minutos no se pierde y se puede reimportar con
     # --from-json debug/last_scrape.json.
@@ -1520,17 +1753,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
 
-    try:
-        summary = save_run(products, now=ahora)
-    except OSError as exc:
-        print(
-            f"\n[ERROR] No se pudo guardar el histórico: {exc}",
-            file=sys.stderr,
-        )
-        return 1
-
-    print_save_summary(summary)
-    return 0
+    return persist_run(products, ti_products, stats, now=ahora, force=args.force)
 
 
 if __name__ == "__main__":

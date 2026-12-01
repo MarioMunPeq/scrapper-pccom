@@ -2,18 +2,16 @@
 /**
  * Auditoría de datos de la web.
  *
- * Imprime, sin generar nada:
+ * Imprime, sin generar nada fuera de web/public/data:
  *   · filas de data/history.csv por fecha (filas, SKUs únicos, SKUs con precio)
  *   · nº de SKUs de data/products.json
- *   · nº de productos de web/public/data/prices.json
- *   · nº de PCs con precio en el último scrape
- *
- * Y explica de dónde salían las cifras antiguas "646 PCs / 644 con precio"
- * cuando el scrape del 26/11 guardó 655 filas.
+ *   · nº de productos de web/public/data/prices.json (regenerado antes)
+ *   · cobertura del último scrape: SKUs, metadatos y N final de la web
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -21,6 +19,19 @@ const WEB_ROOT = path.resolve(SCRIPT_DIR, '..')
 const REPO_ROOT = path.resolve(WEB_ROOT, '..')
 const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(REPO_ROOT, 'data')
 const PUBLIC_DATA = path.join(WEB_ROOT, 'public', 'data')
+
+// Siempre se regeneran los JSON antes de auditar: nunca se leen ficheros viejos.
+const build = spawnSync(process.execPath, [path.join(SCRIPT_DIR, 'build-prices.js')], {
+  cwd: WEB_ROOT,
+  env: { ...process.env, OUT_DIR: PUBLIC_DATA },
+  encoding: 'utf-8',
+})
+if (build.status !== 0) {
+  console.error('build-prices.js falló: no se audita con datos obsoletos.')
+  if (build.stdout) console.error(build.stdout.trim())
+  if (build.stderr) console.error(build.stderr.trim())
+  process.exit(build.status ?? 1)
+}
 
 function parseCSV(content) {
   const text = content.replace(/^\uFEFF/, '')
@@ -130,43 +141,29 @@ if (meta) {
   console.log(`Con precio en el último scrape ............ ${active.filter((p) => p.currentPrice !== null).length}`)
 }
 
-console.log('\n3) Por qué la web mostraba "646 PCs · 644 con precio" con el scrape del 26/11')
-const targetDate = '2026-11-26'
-const targetRows = byDate.get(targetDate) || []
-const targetSkus = new Set(targetRows.map((row) => String(row.sku)))
-const productSkus = new Set(Object.keys(products))
-const metaSkus = new Set(
-  [...targetSkus].filter((sku) => {
-    const item = products[sku]
-    return Boolean(item && item.name)
-  })
-)
-const missingInProducts = [...targetSkus].filter((sku) => !metaSkus.has(sku))
-const staleInProducts = [...productSkus].filter((sku) => !targetSkus.has(sku))
-const cards = [...productSkus].length
-const updated = [...metaSkus].length
+console.log('\n3) Último scrape de history.csv')
 const lastDate = [...byDate.keys()].sort().pop() || null
-const lastSkus = lastDate ? new Set(byDate.get(lastDate).map((row) => String(row.sku))) : new Set()
-const lastMissing = prices.filter((p) => p.lastSeen !== lastDate && lastSkus.has(p.sku)).length
+const lastRows = lastDate ? byDate.get(lastDate) : []
+const lastSkus = new Set(lastRows.map((row) => String(row.sku)))
+const withMetadata = [...lastSkus].filter((sku) => {
+  const item = products[sku]
+  return Boolean(item && item.name)
+})
+const withMetadataSet = new Set(withMetadata)
+const missingMetadata = [...lastSkus].filter((sku) => !withMetadataSet.has(sku))
+const nWeb = meta && meta.totals ? meta.totals.active : prices.filter((p) => p.lastSeen === lastDate).length
 
-console.log(`  Scrape del ${targetDate} guardado en history.csv ... ${targetSkus.size} SKUs`)
-console.log(`  SKUs con metadatos en data/products.json .......... ${updated}`)
-console.log(`  SKUs del scrape sin metadatos (se descartaban) .... ${missingInProducts.length}`)
-console.log(`  SKUs de products.json ausentes ese día ............ ${staleInProducts.length}`)
-console.log(`  Tarjetas antiguas (products.json) ................. ${cards}`)
-console.log(`  De ellas, actualizadas en ese scrape .............. ${updated}`)
-console.log(`  De ellas, con precio antiguo (23/11) .............. ${staleInProducts.length}`)
-console.log('')
-console.log('  Explicación: build-prices.js recorría el universo de data/products.json (646 SKUs).')
-console.log('  De esos 646, solo 644 tenían fila en el scrape del 26/11; los otros 2 seguían')
-console.log('  mostrando el precio del 23/11. Los 11 SKUs scrapeados que aún no estaban en')
-console.log('  products.json se descartaban en silencio (655 − 11 = 644). Las dos cifras eran,')
-console.log('  por tanto, 646 fichas construidas y 644 realmente actualizadas.')
-console.log('')
-console.log('  Corrección: build-prices.js completa metadatos con debug/last_scrape.json,')
-console.log(`  de modo que la cifra N sale del último scrape real (${meta ? meta.totals.active : '—'} activos).`)
-console.log(`  Los SKUs del scrape sin metadatos en ningún sitio se documentan como pérdida real.`)
-console.log(`  En el 26/11 eran ${missingInProducts.length}; en el último scrape, ${lastMissing}.`)
-if (missingInProducts.length) {
-  console.log(`  Sin nombre el 26/11: ${missingInProducts.join(', ')}`)
+console.log(`  Fecha del último scrape ................. ${lastDate || 'sin datos'}`)
+console.log(`  SKUs del scrape ......................... ${lastSkus.size}`)
+console.log(`  SKUs con metadatos en products.json ..... ${withMetadata.length}`)
+console.log(`  SKUs sin metadatos ...................... ${missingMetadata.length}`)
+if (missingMetadata.length) {
+  console.log(`  Sin metadatos: ${missingMetadata.join(', ')}`)
+}
+console.log(`  N final de la web (activos) ............. ${nWeb}`)
+if (lastDate && nWeb !== lastSkus.size) {
+  console.log(
+    `  AVISO: la web muestra ${nWeb} activos y el scrape tiene ${lastSkus.size} SKUs. ` +
+      'Revisa los SKUs sin metadatos y el build de prices.json.'
+  )
 }
