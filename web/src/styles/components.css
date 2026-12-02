@@ -277,6 +277,12 @@
   white-space: nowrap;
 }
 
+.site-footer__validated {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
 @media (max-width: 639px) {
   .app {
     padding-bottom: calc(82px + env(safe-area-inset-bottom));
@@ -290,6 +296,7 @@
 
   .site-footer__updated {
     text-align: left;
+    white-space: normal;
   }
 }
 
@@ -1194,12 +1201,38 @@
   border-bottom: 1px solid var(--border);
 }
 
+.movements__links {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
 .movements__hint {
   color: var(--text-3);
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 16px;
   white-space: nowrap;
+}
+
+.movements__all {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  transition: color 160ms linear;
+}
+
+.movements__all svg {
+  color: var(--accent);
+}
+
+.movements__all:hover {
+  color: var(--text);
 }
 
 .movements__list {
@@ -1352,8 +1385,13 @@
     display: none;
   }
 
-  .movements__hint {
+  .movements__links {
+    justify-content: space-between;
     margin-top: 8px;
+  }
+
+  .movements__hint {
+    margin-top: 0;
   }
 
   .movements__list {
@@ -2016,6 +2054,33 @@
   gap: 8px;
 }
 
+.copy-link-btn {
+  padding-inline: 10px;
+}
+
+.copy-link-btn svg {
+  flex: none;
+}
+
+.copy-toast {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-tooltip);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .sort {
   position: relative;
 }
@@ -2213,6 +2278,19 @@
 
   .sort-btn__label {
     display: none;
+  }
+
+  .copy-link-btn {
+    width: 40px;
+    padding-inline: 0;
+  }
+
+  .copy-link-btn__label {
+    display: none;
+  }
+
+  .copy-toast {
+    bottom: calc(64px + env(safe-area-inset-bottom) + 24px);
   }
 
   .product-grid {
@@ -2676,6 +2754,18 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.product-head__eyebrow .eyebrow a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  transition: color 160ms linear;
+}
+
+.product-head__eyebrow .eyebrow a:hover {
+  color: var(--text);
 }
 
 .product-head h1 {

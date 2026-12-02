@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, SlidersHorizontal, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { ChevronLeft, ChevronRight, Link as LinkIcon, SlidersHorizontal, X } from 'lucide-react'
 import ProductCard from '../components/ProductCard'
 import SkeletonCard from '../components/SkeletonCard'
 import FilterPanel from '../components/FilterPanel'
@@ -40,6 +41,7 @@ interface CatalogProps {
   onToggleFavorite: (sku: string) => void
   onOpenProduct: (sku: string) => void
   onClearFilters: () => void
+  onCopyLink?: () => void
 }
 
 function pageItems(current: number, total: number): (number | 'dots')[] {
@@ -74,9 +76,58 @@ export default function Catalog({
   onToggleFavorite,
   onOpenProduct,
   onClearFilters,
+  onCopyLink,
 }: CatalogProps) {
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [toast, setToast] = useState(false)
+  const toastTimer = useRef<number | null>(null)
   const prevSignature = useRef('')
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
+    }
+  }, [])
+
+  const showToast = () => {
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
+    setToast(true)
+    toastTimer.current = window.setTimeout(() => {
+      toastTimer.current = null
+      setToast(false)
+    }, 2000)
+  }
+
+  const copyLink = async () => {
+    onCopyLink?.()
+    const href = window.location.href
+    let copied = false
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(href)
+        copied = true
+      }
+    } catch {
+      copied = false
+    }
+    if (!copied) {
+      const area = document.createElement('textarea')
+      area.value = href
+      area.setAttribute('readonly', '')
+      area.style.position = 'fixed'
+      area.style.top = '0'
+      area.style.left = '-9999px'
+      document.body.appendChild(area)
+      area.select()
+      try {
+        copied = document.execCommand('copy')
+      } catch {
+        copied = false
+      }
+      area.remove()
+    }
+    if (copied) showToast()
+  }
 
   const activeCount = countActiveFilters(filters)
   const filtered = useMemo(
@@ -216,6 +267,16 @@ export default function Catalog({
                   {activeCount > 0 ? ` · ${activeCount}` : ''}
                 </button>
                 <SortMenu value={sort} onChange={onSortChange} />
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm copy-link-btn"
+                  aria-label="Copiar enlace"
+                  title="Copiar enlace"
+                  onClick={copyLink}
+                >
+                  <LinkIcon size={16} strokeWidth={1.7} aria-hidden="true" />
+                  <span className="copy-link-btn__label">Copiar enlace</span>
+                </button>
               </div>
             </div>
 
@@ -336,6 +397,14 @@ export default function Catalog({
         onClear={onClearFilters}
         resultCount={filtered.length}
       />
+
+      {toast &&
+        createPortal(
+          <div className="copy-toast" role="status">
+            Enlace copiado
+          </div>,
+          document.body
+        )}
     </div>
   )
 }

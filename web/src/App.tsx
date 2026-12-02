@@ -8,22 +8,24 @@ import TabBar from './components/TabBar'
 import SiteFooter from './components/SiteFooter'
 import StaleStrip from './components/StaleStrip'
 import {
-  applyCatalogParams,
+  catalogParamsFromFilters,
+  catalogValueSets,
   defaultSort,
+  filtersFromCatalogParams,
   initialFilters,
   loadDataset,
   loadFavoriteMeta,
   loadFavorites,
   saveFavoriteMeta,
   saveFavorites,
-  SORT_ORDER,
+  sortFromParam,
   type Dataset,
   type FavoriteSaved,
   type Filters,
   type Meta,
   type SortKey,
 } from './lib/data'
-import { parseRoute, productHref, type Route } from './lib/router'
+import { catalogHref, parseRoute, productHref, type Route } from './lib/router'
 import {
   destroySmoothScroll,
   getLenis,
@@ -39,10 +41,6 @@ const EMPTY_META: Meta = {
   lastScrapeTime: '',
   scrapes: [],
   totals: { entries: 0, active: 0, discontinued: 0, withPrice: 0, withPvpr: 0 },
-}
-
-function asSort(value: string | undefined, fallback: SortKey): SortKey {
-  return value && (SORT_ORDER as string[]).includes(value) ? (value as SortKey) : fallback
 }
 
 function todayIso(): string {
@@ -83,6 +81,7 @@ export default function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash))
   const [filters, setFilters] = useState<Filters>({ ...initialFilters })
   const [sort, setSort] = useState<SortKey>('price-asc')
+  const [defaultSortKey, setDefaultSortKey] = useState<SortKey>('price-asc')
   const [page, setPage] = useState(1)
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites())
   const [favoriteMeta, setFavoriteMeta] = useState<Record<string, FavoriteSaved>>(() =>
@@ -95,6 +94,14 @@ export default function App() {
   const pendingRestore = useRef<{ hash: string; y: number } | null>(null)
   const previousRoute = useRef<Route>(route)
   const routeKey = `${route.view}-${route.sku ?? ''}`
+  const datasetRef = useRef<Dataset | null>(null)
+  const filtersRef = useRef(filters)
+  const sortRef = useRef(sort)
+  const defaultSortRef = useRef(defaultSortKey)
+  const urlTimer = useRef<number | null>(null)
+  filtersRef.current = filters
+  sortRef.current = sort
+  defaultSortRef.current = defaultSortKey
 
   useEffect(() => {
     let cancelled = false
@@ -104,14 +111,18 @@ export default function App() {
       .then((data) => {
         if (cancelled) return
         setDataset(data)
+        datasetRef.current = data
         const current = parseRoute(window.location.hash)
-        let nextSort = defaultSort(data.products, data.meta.scrapes)
+        const fallbackSort = defaultSort(data.products, data.meta.scrapes)
+        setDefaultSortKey(fallbackSort)
         if (current.view === 'catalog' && current.catalog) {
-          nextSort = asSort(current.catalog.sort, nextSort)
-          setFilters((existing) => applyCatalogParams(existing, current.catalog!))
+          const valueSets = catalogValueSets(data.products)
+          setFilters(filtersFromCatalogParams(current.catalog, valueSets))
+          setSort(sortFromParam(current.catalog.sort, fallbackSort))
           setPage(1)
+        } else {
+          setSort(fallbackSort)
         }
-        setSort(nextSort)
         setError(null)
       })
       .catch((loadError: unknown) => {
@@ -138,16 +149,25 @@ export default function App() {
 
   useEffect(() => {
     const onHashChange = () => {
+      const pendingTimer = urlTimer.current
+      if (pendingTimer !== null) {
+        window.clearTimeout(pendingTimer)
+        urlTimer.current = null
+      }
       const next = parseRoute(window.location.hash)
       const previous = previousRoute.current
       previousRoute.current = next
       setRoute(next)
 
       if (next.view === 'catalog' && next.catalog) {
-        setFilters((existing) => applyCatalogParams(existing, next.catalog!))
-        if (next.catalog.sort) {
-          setSort((current) => asSort(next.catalog!.sort, current))
+        const data = datasetRef.current
+        const fallbackSort = defaultSortRef.current
+        if (data) {
+          setFilters(
+            filtersFromCatalogParams(next.catalog, catalogValueSets(data.products))
+          )
         }
+        setSort(sortFromParam(next.catalog.sort, fallbackSort))
         setPage(1)
       }
 
@@ -186,6 +206,68 @@ export default function App() {
     gsap.fromTo(node, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' })
   }, [routeKey])
 
+  const writeCatalogUrl = useCallback(
+    (nextFilters: Filters, nextSort: SortKey, immediate: boolean) => {
+      const apply = () => {
+        if (parseRoute(window.location.hash).view !== 'catalog') return
+        const nextHash = catalogHref(
+          catalogParamsFromFilters(nextFilters, nextSort, defaultSortRef.current)
+        )
+        if (window.location.hash !== nextHash) {
+          window.history.replaceState(null, '', nextHash)
+        }
+      }
+      const pendingTimer = urlTimer.current
+      if (pendingTimer !== null) {
+        window.clearTimeout(pendingTimer)
+        urlTimer.current = null
+      }
+      if (immediate) {
+        apply()
+      } else {
+        urlTimer.current = window.setTimeout(() => {
+          urlTimer.current = null
+          apply()
+        }, 300)
+      }
+    },
+    []
+  )
+
+  const flushCatalogUrl = useCallback(() => {
+    const pendingTimer = urlTimer.current
+    if (pendingTimer !== null) {
+      window.clearTimeout(pendingTimer)
+      urlTimer.current = null
+    }
+    if (pendingTimer === null) return
+    if (parseRoute(window.location.hash).view !== 'catalog') return
+    const nextHash = catalogHref(
+      catalogParamsFromFilters(filtersRef.current, sortRef.current, defaultSortRef.current)
+    )
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, '', nextHash)
+    }
+  }, [])
+
+  const changeFilters = useCallback(
+    (next: Filters) => {
+      const previous = filtersRef.current
+      filtersRef.current = next
+      setFilters(next)
+      const changed = (Object.keys(next) as (keyof Filters)[]).filter(
+        (key) => next[key] !== previous[key]
+      )
+      const onlySearchOrPrice = changed.every(
+        (key) => key === 'search' || key === 'minPrice' || key === 'maxPrice'
+      )
+      if (changed.length) {
+        writeCatalogUrl(next, sortRef.current, !onlySearchOrPrice)
+      }
+    },
+    [writeCatalogUrl]
+  )
+
   const toggleFavorite = useCallback((sku: string) => {
     const removing = favorites.has(sku)
     const product = dataset?.products.find((item) => item.sku === sku)
@@ -209,6 +291,7 @@ export default function App() {
   }, [dataset, favorites])
 
   const openProduct = useCallback((sku: string) => {
+    flushCatalogUrl()
     const currentHash = window.location.hash || '#/'
     if (currentHash.startsWith('#/product/')) return
     originRef.current = { hash: currentHash, y: window.scrollY }
@@ -220,7 +303,7 @@ export default function App() {
           : 'catalog'
     )
     window.location.hash = productHref(sku)
-  }, [])
+  }, [flushCatalogUrl])
 
   const backFromProduct = useCallback(() => {
     const origin = originRef.current
@@ -233,14 +316,22 @@ export default function App() {
   }, [])
 
   const clearFilters = useCallback(() => {
-    setFilters({ ...initialFilters })
+    const next = { ...initialFilters }
+    filtersRef.current = next
+    setFilters(next)
     setPage(1)
-  }, [])
+    writeCatalogUrl(next, sortRef.current, true)
+  }, [writeCatalogUrl])
 
-  const changeSort = useCallback((next: SortKey) => {
-    setSort(next)
-    setPage(1)
-  }, [])
+  const changeSort = useCallback(
+    (next: SortKey) => {
+      sortRef.current = next
+      setSort(next)
+      setPage(1)
+      writeCatalogUrl(filtersRef.current, next, true)
+    },
+    [writeCatalogUrl]
+  )
 
   const products = dataset?.products ?? []
   const meta = dataset?.meta ?? EMPTY_META
@@ -309,11 +400,12 @@ export default function App() {
           favoriteMeta={favoriteMeta}
           page={page}
           onPageChange={setPage}
-          onFiltersChange={setFilters}
+          onFiltersChange={changeFilters}
           onSortChange={changeSort}
           onToggleFavorite={toggleFavorite}
           onOpenProduct={openProduct}
           onClearFilters={clearFilters}
+          onCopyLink={flushCatalogUrl}
         />
       )
     }
@@ -357,6 +449,8 @@ export default function App() {
     backFromProduct,
     clearFilters,
     changeSort,
+    changeFilters,
+    flushCatalogUrl,
   ])
 
   return (
@@ -373,7 +467,7 @@ export default function App() {
       <main id="main" ref={mainRef} data-route={route.view}>
         {content}
       </main>
-      <SiteFooter lastUpdated={lastUpdated} />
+      <SiteFooter lastUpdated={lastUpdated} validation={dataset?.validation ?? null} />
       <TabBar view={route.view} favoritesCount={favorites.size} />
     </div>
   )

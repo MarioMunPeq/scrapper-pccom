@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-01T07:33:08.106Z",
-  "lastScrape": "2026-12-01",
-  "lastScrapeTime": "08:20:44",
+  "generatedAt": "2026-12-02T09:49:15.218Z",
+  "lastScrape": "2026-12-02",
+  "lastScrapeTime": "10:22:44",
   "scrapes": [
     {
       "date": "2026-11-23",
@@ -58,13 +58,21 @@
       "withPrice": 560,
       "median": 2800.66,
       "drops": 13
+    },
+    {
+      "date": "2026-12-02",
+      "time": "10:22:44",
+      "skus": 554,
+      "withPrice": 554,
+      "median": 2799.5,
+      "drops": 14
     }
   ],
   "totals": {
     "entries": 661,
-    "active": 560,
-    "discontinued": 101,
-    "withPrice": 560,
+    "active": 554,
+    "discontinued": 107,
+    "withPrice": 554,
     "withPvpr": 581
   }
 }

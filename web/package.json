@@ -6,9 +6,11 @@
   "scripts": {
     "data": "node scripts/build-prices.js",
     "audit": "node scripts/audit.mjs",
-    "build": "node scripts/build-prices.js && tsc --noEmit && vite build",
+    "validate": "node scripts/validate-data.mjs",
+    "test:validation": "node --test scripts/validate-data.test.mjs",
+    "build": "npm run validate && node scripts/build-prices.js && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "check": "tsc --noEmit && vite build && node scripts/check-layout.mjs"
+    "check": "npm run validate && npm run test:validation && tsc --noEmit && vite build && node scripts/check-layout.mjs"
   },
   "dependencies": {
     "@fontsource/instrument-serif": "^5.3.0",

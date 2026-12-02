@@ -67,10 +67,19 @@ export interface Meta {
   }
 }
 
+export interface ValidationReport {
+  status: string
+  checkedAt: string
+  scrapes: { date: string; skus: number }[]
+  errors: string[]
+  warnings: string[]
+}
+
 export interface Dataset {
   products: Product[]
   history: HistoryMap
   meta: Meta
+  validation: ValidationReport | null
 }
 
 export type SortKey =
@@ -101,6 +110,38 @@ export const SORT_ORDER: SortKey[] = [
   'near-min',
   'name',
 ]
+
+const SORT_PARAM_TO_KEY: Record<string, SortKey> = {
+  drop: 'recent-drop',
+  rise: 'recent-rise',
+  'price-asc': 'price-asc',
+  'price-desc': 'price-desc',
+  pvpr: 'pvpr-discount',
+  'near-min': 'near-min',
+  name: 'name',
+  'recent-drop': 'recent-drop',
+  'recent-rise': 'recent-rise',
+  'pvpr-discount': 'pvpr-discount',
+}
+
+const SORT_KEY_TO_PARAM: Record<SortKey, string> = {
+  'recent-drop': 'drop',
+  'recent-rise': 'rise',
+  'price-asc': 'price-asc',
+  'price-desc': 'price-desc',
+  'pvpr-discount': 'pvpr',
+  'near-min': 'near-min',
+  name: 'name',
+}
+
+/** Traduce `sort` de la URL a la clave interna; los valores raros se ignoran. */
+export function sortFromParam(value: string | undefined, fallback: SortKey): SortKey {
+  return value && SORT_PARAM_TO_KEY[value] ? SORT_PARAM_TO_KEY[value] : fallback
+}
+
+export function sortToParam(value: SortKey): string {
+  return SORT_KEY_TO_PARAM[value]
+}
 
 export interface Filters {
   search: string
@@ -175,10 +216,11 @@ export function defaultSort(products: Product[], scrapes: Scrape[]): SortKey {
 const DATA_BASE = import.meta.env.BASE_URL
 
 export async function loadDataset(): Promise<Dataset> {
-  const [pricesResponse, historyResponse, metaResponse] = await Promise.all([
+  const [pricesResponse, historyResponse, metaResponse, validationResponse] = await Promise.all([
     fetch(`${DATA_BASE}data/prices.json`, { cache: 'no-cache' }),
     fetch(`${DATA_BASE}data/history.json`, { cache: 'no-cache' }).catch(() => null),
     fetch(`${DATA_BASE}data/meta.json`, { cache: 'no-cache' }).catch(() => null),
+    fetch(`${DATA_BASE}data/validation.json`, { cache: 'no-cache' }).catch(() => null),
   ])
   if (!pricesResponse.ok) {
     throw new Error(`No se pudo cargar prices.json (HTTP ${pricesResponse.status})`)
@@ -226,7 +268,38 @@ export async function loadDataset(): Promise<Dataset> {
     }
   }
 
-  return { products, history, meta }
+  let validation: ValidationReport | null = null
+  if (validationResponse && validationResponse.ok) {
+    try {
+      const parsed: unknown = await validationResponse.json()
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const candidate = parsed as Partial<ValidationReport>
+        validation = {
+          status: typeof candidate.status === 'string' ? candidate.status : 'error',
+          checkedAt: typeof candidate.checkedAt === 'string' ? candidate.checkedAt : '',
+          scrapes: Array.isArray(candidate.scrapes)
+            ? candidate.scrapes.filter(
+                (item): item is { date: string; skus: number } =>
+                  Boolean(item) &&
+                  typeof item === 'object' &&
+                  typeof (item as { date?: unknown }).date === 'string' &&
+                  typeof (item as { skus?: unknown }).skus === 'number'
+              )
+            : [],
+          errors: Array.isArray(candidate.errors)
+            ? candidate.errors.filter((item): item is string => typeof item === 'string')
+            : [],
+          warnings: Array.isArray(candidate.warnings)
+            ? candidate.warnings.filter((item): item is string => typeof item === 'string')
+            : [],
+        }
+      }
+    } catch {
+      validation = null
+    }
+  }
+
+  return { products, history, meta, validation }
 }
 
 function deriveScrapes(history: HistoryMap): Scrape[] {
@@ -458,20 +531,95 @@ export function countActiveFilters(filters: Filters): number {
   return count
 }
 
-export function applyCatalogParams(filters: Filters, params: CatalogParams): Filters {
-  const next = { ...filters }
-  if (params.min !== undefined || params.max !== undefined) {
-    next.minPrice = params.min !== undefined ? String(params.min) : ''
-    next.maxPrice = params.max !== undefined ? String(params.max) : ''
+export interface FilterValueSets {
+  cpuFamilies: Set<string>
+  rams: Set<string>
+  ssds: Set<string>
+  brands: Set<string>
+}
+
+export function catalogValueSets(products: Product[]): FilterValueSets {
+  const sets: FilterValueSets = {
+    cpuFamilies: new Set(),
+    rams: new Set(),
+    ssds: new Set(),
+    brands: new Set(),
   }
-  if (params.range) {
+  for (const product of products) {
+    if (product.cpuFamily) sets.cpuFamilies.add(product.cpuFamily)
+    if (product.attributes.ram) sets.rams.add(product.attributes.ram)
+    if (product.attributes.ssd) sets.ssds.add(product.attributes.ssd)
+    if (product.attributes.marca) sets.brands.add(product.attributes.marca)
+  }
+  return sets
+}
+
+function knownValues(values: string[] | undefined, known?: Set<string>): string[] {
+  if (!values?.length) return []
+  const unique = [...new Set(values.filter(Boolean))]
+  return known ? unique.filter((value) => known.has(value)) : unique
+}
+
+function integerPrice(value: string): number | undefined {
+  const parsed = numeric(value)
+  return parsed !== null && Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined
+}
+
+/**
+ * Restaura el estado completo de filtros desde la URL. Los valores que no
+ * existen en el catálogo (por ejemplo cpu=Nada) se descartan.
+ */
+export function filtersFromCatalogParams(
+  params: CatalogParams,
+  known?: FilterValueSets
+): Filters {
+  const next: Filters = { ...initialFilters }
+  if (params.q) next.search = params.q
+  if (params.min !== undefined) next.minPrice = String(params.min)
+  if (params.max !== undefined) next.maxPrice = String(params.max)
+  if (params.min === undefined && params.max === undefined && params.range) {
     const [min, max] = params.range.split('-').map(Number)
     if (Number.isFinite(min) && Number.isFinite(max)) {
       next.minPrice = String(min)
       next.maxPrice = String(max)
     }
   }
+  next.cpuFamilies = knownValues(params.cpu, known?.cpuFamilies)
+  next.rams = knownValues(params.ram, known?.rams)
+  next.ssds = knownValues(params.ssd, known?.ssds)
+  next.brands = knownValues(params.brand, known?.brands)
+  next.onlyDiscount = Boolean(params.pvpr)
+  next.onlyMin = Boolean(params.minhist)
+  next.onlyRecentDrop = Boolean(params.drop)
+  next.onlyFavorites = Boolean(params.fav)
+  next.showDiscontinued = Boolean(params.disc)
   return next
+}
+
+/** Construye la query de la URL omitiendo los valores por defecto. */
+export function catalogParamsFromFilters(
+  filters: Filters,
+  sort: SortKey,
+  defaultSortKey: SortKey
+): CatalogParams {
+  const params: CatalogParams = {}
+  const search = filters.search.trim()
+  if (search) params.q = search
+  const min = integerPrice(filters.minPrice)
+  const max = integerPrice(filters.maxPrice)
+  if (min !== undefined) params.min = min
+  if (max !== undefined) params.max = max
+  if (filters.cpuFamilies.length) params.cpu = [...filters.cpuFamilies]
+  if (filters.rams.length) params.ram = [...filters.rams]
+  if (filters.ssds.length) params.ssd = [...filters.ssds]
+  if (filters.brands.length) params.brand = [...filters.brands]
+  if (filters.onlyDiscount) params.pvpr = true
+  if (filters.onlyMin) params.minhist = true
+  if (filters.onlyRecentDrop) params.drop = true
+  if (filters.onlyFavorites) params.fav = true
+  if (filters.showDiscontinued) params.disc = true
+  if (sort !== defaultSortKey) params.sort = sortToParam(sort)
+  return params
 }
 
 export interface Stats {

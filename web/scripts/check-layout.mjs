@@ -1919,6 +1919,301 @@ async function checkRealData(browser, base) {
     await context.close()
   }
 
+  // Filtros desde la URL
+  section('Filtros URL · 1440×900')
+  {
+    const { context, page, errors } = await newPage(browser, { width: 1440, height: 900 })
+    const expected = prices.filter(
+      (product) =>
+        !product.isDiscontinued &&
+        product.currentPrice !== null &&
+        product.currentPrice >= 2000 &&
+        product.currentPrice <= 2500 &&
+        product.cpuFamily === 'Ryzen 7'
+    )
+    const url = `${base}#/catalogo?min=2000&max=2500&cpu=${encodeURIComponent(
+      'Ryzen 7'
+    )}&sort=price-desc`
+    await go(page, url, '.catalog-layout')
+    await page.waitForSelector('[data-card="true"]')
+    const state = await page.evaluate(() => {
+      const countText = document.querySelector('.results-bar__count strong')?.textContent || ''
+      const price = (card) => {
+        const el = card.querySelector('.card__price-main .price')
+        if (!el) return null
+        const text = (el.textContent || '').replace(/\s+/g, '').replace(/€/g, '')
+        const parsed = Number(text.replace(/\./g, '').replace(',', '.'))
+        return Number.isFinite(parsed) ? parsed : null
+      }
+      const cards = [...document.querySelectorAll('[data-card="true"]')]
+      const cpuRow = [...document.querySelectorAll('.check-row')].find(
+        (row) =>
+          (row.querySelector('.check-row__text')?.textContent || '').trim() === 'Ryzen 7'
+      )
+      const cpuInput = cpuRow?.querySelector('input[type="checkbox"]')
+      return {
+        count: Number.parseInt(countText.replace(/\D+/g, ''), 10) || 0,
+        prices: cards.map(price).filter((value) => value !== null),
+        chips: [...document.querySelectorAll('.active-filter')].map((el) =>
+          (el.textContent || '').replace(/\s+/g, ' ').trim()
+        ),
+        cpuChecked: Boolean(cpuInput?.checked),
+        minValue: document.querySelector('input[aria-label="Precio mínimo"]')?.value || '',
+        maxValue: document.querySelector('input[aria-label="Precio máximo"]')?.value || '',
+        sort: (document.querySelector('.sort-btn__value')?.textContent || '').trim(),
+      }
+    })
+    check(
+      'Filtros URL · resultados coinciden con prices.json',
+      state.count === expected.length,
+      `${state.count} en pantalla · ${expected.length} esperados`
+    )
+    check(
+      'Filtros URL · chips de precio y CPU visibles',
+      state.chips.some((chip) => /2\.000 € – 2\.500 €/.test(chip)) &&
+        state.chips.some((chip) => /CPU · Ryzen 7/.test(chip)),
+      state.chips.join(' | ')
+    )
+    check(
+      'Filtros URL · precios en orden descendente',
+      state.prices.length > 1 &&
+        state.prices.every((value, index) => index === 0 || state.prices[index - 1] >= value),
+      state.prices.slice(0, 6).join(', ')
+    )
+    check(
+      'Filtros URL · checkbox Ryzen 7 marcado y precio restaurado',
+      state.cpuChecked && state.minValue === '2.000' && state.maxValue === '2.500',
+      JSON.stringify({ cpu: state.cpuChecked, min: state.minValue, max: state.maxValue })
+    )
+    check(
+      'Filtros URL · orden de la URL restaurado',
+      state.sort === 'Precio: mayor a menor',
+      state.sort
+    )
+    check('Filtros URL · sin errores de consola', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await context.close()
+  }
+
+  // Sincronización URL ↔ filtros, recarga y vuelta desde el detalle
+  section('Filtros URL · sincronización · 1440×900')
+  {
+    const { context, page, errors } = await newPage(browser, { width: 1440, height: 900 })
+    await go(page, `${base}#/catalogo`, '.catalog-layout')
+    await page.waitForSelector('input[aria-label="Buscar productos"]')
+    const search = page.locator('input[aria-label="Buscar productos"]').first()
+    await search.fill('ryzen')
+    await page.waitForTimeout(450)
+    const hashAfterSearch = await page.evaluate(() => window.location.hash)
+    check(
+      'Filtros URL · el buscador actualiza location.hash tras 300 ms',
+      /q=ryzen/.test(hashAfterSearch),
+      hashAfterSearch
+    )
+    await page.reload({ waitUntil: 'load' })
+    await page.waitForSelector('input[aria-label="Buscar productos"]')
+    await page.waitForTimeout(200)
+    const afterReload = await page.evaluate(() => ({
+      hash: window.location.hash,
+      search: document.querySelector('input[aria-label="Buscar productos"]')?.value || '',
+    }))
+    check(
+      'Filtros URL · recargar conserva el filtro',
+      afterReload.search === 'ryzen' && afterReload.hash === hashAfterSearch,
+      JSON.stringify(afterReload)
+    )
+
+    await go(
+      page,
+      `${base}#/catalogo?min=1500&max=2500&cpu=${encodeURIComponent('Ryzen 7')}&sort=name`,
+      '.catalog-layout'
+    )
+    await page.waitForSelector('[data-card="true"]')
+    await page.evaluate(() => window.scrollTo(0, 700))
+    await page.waitForTimeout(200)
+    const before = await page.evaluate(() => ({
+      hash: window.location.hash,
+      scroll: window.scrollY,
+    }))
+    const clicked = await page.evaluate(() => {
+      const links = [...document.querySelectorAll('[data-card="true"] .card__title a')]
+      const link = links.find((element) => {
+        const box = element.getBoundingClientRect()
+        return box.top > 120 && box.bottom < window.innerHeight - 120
+      })
+      if (!link) return false
+      link.click()
+      return true
+    })
+    check('Filtros URL · clic en tarjeta del catálogo filtrado', clicked)
+    await page.waitForSelector('.product-head')
+    await page.locator('.back-link').click()
+    await page.waitForSelector('.catalog-layout')
+    await page.waitForTimeout(600)
+    const after = await page.evaluate(() => {
+      const cpuRow = [...document.querySelectorAll('.check-row')].find(
+        (row) =>
+          (row.querySelector('.check-row__text')?.textContent || '').trim() === 'Ryzen 7'
+      )
+      return {
+        hash: window.location.hash,
+        scroll: window.scrollY,
+        cpuChecked: Boolean(cpuRow?.querySelector('input[type="checkbox"]')?.checked),
+        sort: (document.querySelector('.sort-btn__value')?.textContent || '').trim(),
+      }
+    })
+    check(
+      'Filtros URL · volver del detalle conserva filtros y orden',
+      after.hash === before.hash &&
+        after.cpuChecked &&
+        after.sort === 'Nombre A–Z',
+      JSON.stringify(after)
+    )
+    check(
+      'Filtros URL · volver del detalle conserva el scroll (±2 px)',
+      Math.abs(after.scroll - before.scroll) <= 2,
+      `${before.scroll} → ${after.scroll}`
+    )
+    check(
+      'Filtros URL · sincronización sin errores de consola',
+      errors.length === 0,
+      errors.slice(0, 2).join(' | ')
+    )
+    await context.close()
+  }
+
+  // Query inválida
+  section('Filtros URL · query inválida · 1440×900')
+  {
+    const { context, page, errors } = await newPage(browser, { width: 1440, height: 900 })
+    const activeCount = prices.filter((product) => !product.isDiscontinued).length
+    await go(page, `${base}#/catalogo?min=abc&sort=xyz&cpu=Nada`, '.catalog-layout')
+    await page.waitForSelector('.results-bar__count strong')
+    await page.waitForTimeout(150)
+    const invalid = await page.evaluate(() => {
+      const countText = document.querySelector('.results-bar__count strong')?.textContent || ''
+      return {
+        count: Number.parseInt(countText.replace(/\D+/g, ''), 10) || 0,
+        chips: document.querySelectorAll('.active-filter').length,
+      }
+    })
+    check(
+      'Filtros URL · query inválida muestra todo el catálogo',
+      invalid.count === activeCount && invalid.chips === 0,
+      `${invalid.count}/${activeCount} · ${invalid.chips} chips`
+    )
+    check(
+      'Filtros URL · query inválida sin errores de consola',
+      errors.length === 0,
+      errors.slice(0, 2).join(' | ')
+    )
+    await context.close()
+  }
+
+  // Copiar enlace
+  section('Copiar enlace · 1440×900')
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      permissions: ['clipboard-read', 'clipboard-write'],
+    })
+    const page = await context.newPage()
+    const errors = []
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text())
+    })
+    page.on('pageerror', (error) => errors.push(String(error)))
+    await go(
+      page,
+      `${base}#/catalogo?min=2000&max=2500&cpu=${encodeURIComponent('Ryzen 7')}&sort=price-desc`,
+      '.catalog-layout'
+    )
+    await page.waitForSelector('.copy-link-btn')
+    const expectedUrl = await page.evaluate(() => window.location.href)
+    await page.locator('.copy-link-btn').click()
+    await page.waitForTimeout(160)
+    const copyState = await page.evaluate(async () => ({
+      url: window.location.href,
+      clipboard: await navigator.clipboard.readText(),
+      toast: (document.querySelector('.copy-toast')?.textContent || '').trim(),
+      role: document.querySelector('.copy-toast')?.getAttribute('role') || '',
+    }))
+    check(
+      'Copiar enlace · portapapeles = location.href',
+      copyState.clipboard === copyState.url && copyState.url === expectedUrl,
+      `${copyState.clipboard} vs ${copyState.url}`
+    )
+    check(
+      'Copiar enlace · toast "Enlace copiado" con role=status',
+      copyState.toast === 'Enlace copiado' && copyState.role === 'status',
+      JSON.stringify({ toast: copyState.toast, role: copyState.role })
+    )
+    await page.waitForTimeout(2100)
+    check(
+      'Copiar enlace · el toast desaparece a los 2 s',
+      (await page.locator('.copy-toast').count()) === 0
+    )
+    check('Copiar enlace · sin errores de consola', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await context.close()
+  }
+
+  section('Copiar enlace · 390×844')
+  {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      permissions: ['clipboard-read', 'clipboard-write'],
+    })
+    const page = await context.newPage()
+    const errors = []
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text())
+    })
+    page.on('pageerror', (error) => errors.push(String(error)))
+    await go(page, `${base}#/catalogo`, '.catalog-layout')
+    await page.waitForSelector('.copy-link-btn')
+    await page.locator('.copy-link-btn').click()
+    await page.waitForTimeout(160)
+    const mobile = await page.evaluate(() => {
+      const toast = document.querySelector('.copy-toast')
+      const tab = document.querySelector('.tab-bar')
+      if (!toast || !tab) return null
+      const t = toast.getBoundingClientRect()
+      const b = tab.getBoundingClientRect()
+      return {
+        toast: (toast.textContent || '').trim(),
+        role: toast.getAttribute('role'),
+        toastBottom: Math.round(t.bottom * 10) / 10,
+        toastCenter: Math.round((t.left + t.right) * 5) / 10,
+        viewportCenter: Math.round(window.innerWidth * 5) / 10,
+        tabTop: Math.round(b.top * 10) / 10,
+        toastSize: Number.parseFloat(getComputedStyle(toast).fontSize),
+        toastFamily: getComputedStyle(toast).fontFamily,
+      }
+    })
+    check(
+      'Copiar enlace móvil · toast centrado y por encima de la tab bar',
+      Boolean(
+        mobile &&
+          mobile.toast === 'Enlace copiado' &&
+          mobile.role === 'status' &&
+          Math.abs(mobile.toastCenter - mobile.viewportCenter) <= 1 &&
+          mobile.toastBottom <= mobile.tabTop + 0.5
+      ),
+      mobile ? JSON.stringify(mobile) : 'sin toast'
+    )
+    check(
+      'Copiar enlace móvil · toast mono 12',
+      Boolean(
+        mobile &&
+          Math.abs(mobile.toastSize - 12) <= 0.5 &&
+          /Geist Mono/i.test(mobile.toastFamily)
+      ),
+      mobile ? `${mobile.toastSize}px · ${mobile.toastFamily}` : 'sin toast'
+    )
+    check('Copiar enlace móvil · sin errores de consola', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await context.close()
+  }
+
   return sku
 }
 

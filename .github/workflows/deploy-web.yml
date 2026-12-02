@@ -39,6 +39,20 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
+      - name: Validar datos
+        run: |
+          status=0
+          npm run validate > validation-output.txt 2>&1 || status=$?
+          cat validation-output.txt
+          {
+            echo "### Validación de datos"
+            echo ""
+            echo '```'
+            cat validation-output.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
       - name: Build
         run: npm run build
 

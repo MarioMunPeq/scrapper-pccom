@@ -21,7 +21,7 @@ import {
   isoFromDay,
   plural,
 } from '../lib/format'
-import { HREFS } from '../lib/router'
+import { catalogHref, HREFS } from '../lib/router'
 import { MILESTONES } from '../lib/milestones'
 
 interface ProductProps {
@@ -199,8 +199,20 @@ export default function Product({
           <div>
             <div className="product-head__eyebrow">
               <span className="eyebrow">
-                {product.attributes.marca || 'Sobremesa'} · {product.cpuFamily} · SKU{' '}
-                {product.sku}
+                {product.attributes.marca ? (
+                  <a href={catalogHref({ brand: [product.attributes.marca] })}>
+                    {product.attributes.marca}
+                  </a>
+                ) : (
+                  'Sobremesa'
+                )}{' '}
+                ·{' '}
+                {product.cpuFamily && product.cpuFamily !== 'Otros' ? (
+                  <a href={catalogHref({ cpu: [product.cpuFamily] })}>{product.cpuFamily}</a>
+                ) : (
+                  product.cpuFamily || 'CPU sin dato'
+                )}{' '}
+                · SKU {product.sku}
               </span>
               {product.isNew && <span className="badge badge--new" data-micro="true">Nuevo</span>}
               {atMin && <span className="badge badge--min" data-micro="true">Mín. histórico</span>}

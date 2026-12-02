@@ -114,7 +114,7 @@ export default function Home({ products, meta, history, onOpenProduct }: HomePro
 
   const active = useMemo(() => activeProducts(products), [products])
   const stats = useMemo(
-    () => datasetStats({ products, history: {}, meta }),
+    () => datasetStats({ products, history: {}, meta, validation: null }),
     [products, meta]
   )
   const down = useMemo(() => movements(products, 'down', 8), [products])
@@ -360,9 +360,15 @@ export default function Home({ products, meta, history, onOpenProduct }: HomePro
                   { value: 'new', label: 'Nuevos', count: fresh.length },
                 ]}
               />
-              <span className="movements__hint">
-                {previous ? `vs ${formatDayMonth(previous.date)}` : 'Sin comparativa'}
-              </span>
+              <div className="movements__links">
+                <span className="movements__hint">
+                  {previous ? `vs ${formatDayMonth(previous.date)}` : 'Sin comparativa'}
+                </span>
+                <a className="movements__all" href={catalogHref({ sort: 'drop' })}>
+                  Ver todas las bajadas
+                  <ArrowRight size={14} strokeWidth={1.7} aria-hidden="true" />
+                </a>
+              </div>
             </div>
 
             {currentList.length > 0 ? (
@@ -409,7 +415,7 @@ export default function Home({ products, meta, history, onOpenProduct }: HomePro
                 <a
                   key={`${bucket.from}-${bucket.to}`}
                   className={`range-row${bucket.isMedian ? ' range-row--median' : ''}`}
-                  href={catalogHref({ range: `${bucket.from}-${bucket.to}` })}
+                  href={catalogHref({ min: bucket.from, max: bucket.to })}
                 >
                   <span className="range-row__label">
                     {formatPriceRange(bucket.from, bucket.to)}
