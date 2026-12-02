@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import FilterPanel from './FilterPanel'
 import { getLenis } from '../lib/motion'
-import type { Filters, Product } from '../lib/data'
+import { countActiveFilters, type Filters, type Product } from '../lib/data'
 
 interface FilterSheetProps {
   open: boolean
@@ -29,10 +29,12 @@ export default function FilterSheet({
   const [visible, setVisible] = useState(false)
   const [dragY, setDragY] = useState(0)
   const sheetRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
   const startY = useRef<number | null>(null)
   const closeTimer = useRef<number | null>(null)
   closeRef.current = onClose
+  const activeCount = countActiveFilters(filters)
 
   useEffect(() => {
     if (open) {
@@ -53,6 +55,13 @@ export default function FilterSheet({
     const lenis = getLenis()
     lenis?.stop()
     document.body.classList.add('is-locked')
+    document.body.classList.add('is-sheet-open')
+    const tabBar = document.querySelector('.tab-bar')
+    const previousAria = tabBar?.getAttribute('aria-hidden') ?? null
+    tabBar?.setAttribute('aria-hidden', 'true')
+    const scrollFrame = requestAnimationFrame(() => {
+      if (bodyRef.current) bodyRef.current.scrollTop = 0
+    })
 
     const focusables = () =>
       [
@@ -87,6 +96,12 @@ export default function FilterSheet({
     return () => {
       document.removeEventListener('keydown', onKeyDown, true)
       document.body.classList.remove('is-locked')
+      document.body.classList.remove('is-sheet-open')
+      cancelAnimationFrame(scrollFrame)
+      if (tabBar) {
+        if (previousAria === null) tabBar.removeAttribute('aria-hidden')
+        else tabBar.setAttribute('aria-hidden', previousAria)
+      }
       lenis?.start()
       previous?.focus?.()
     }
@@ -153,7 +168,7 @@ export default function FilterSheet({
             <X size={18} strokeWidth={1.7} />
           </button>
         </div>
-        <div className="sheet__body">
+        <div className="sheet__body" ref={bodyRef} data-lenis-prevent>
           <FilterPanel
             products={products}
             filters={filters}
@@ -164,11 +179,13 @@ export default function FilterSheet({
           />
         </div>
         <div className="sheet__foot">
-          <button type="button" className="btn btn--secondary btn--md" onClick={onClear}>
-            Limpiar
-          </button>
-          <button type="button" className="btn btn--primary btn--md" onClick={onClose}>
-            Ver {resultCount} {resultCount === 1 ? 'PC' : 'PCs'}
+          {activeCount > 0 && (
+            <button type="button" className="btn btn--secondary btn--md" onClick={onClear}>
+              Borrar
+            </button>
+          )}
+          <button type="button" className="btn btn--primary" onClick={onClose}>
+            Ver {resultCount} resultados
           </button>
         </div>
       </div>

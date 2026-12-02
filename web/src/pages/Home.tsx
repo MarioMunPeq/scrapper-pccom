@@ -75,31 +75,33 @@ function MovementRow({
       <span className="movement__spark" aria-hidden="true">
         <Sparkline values={values} trend={trend} width={72} height={28} />
       </span>
-      <span className="movement__prices">
-        <span className="movement__new">
-          <Price value={product.currentPrice} cents="80" smart />
+      <span className="movement__side">
+        <span className="movement__prices">
+          <span className="movement__new">
+            <Price value={product.currentPrice} cents="80" smart />
+          </span>
+          <span className="movement__old">
+            {isNew
+              ? product.firstSeen
+                ? `Desde ${formatDayMonth(product.firstSeen)}`
+                : 'Primera observación'
+              : <Price value={product.prevPrice} cents="80" smart />}
+          </span>
         </span>
-        <span className="movement__old">
-          {isNew
-            ? product.firstSeen
-              ? `Desde ${formatDayMonth(product.firstSeen)}`
-              : 'Primera observación'
-            : <Price value={product.prevPrice} cents="80" smart />}
+        <span className="movement__chip">
+          {isNew ? (
+            <span className="badge badge--new" data-micro="true">Nuevo</span>
+          ) : (
+            <>
+              <ChipDelta pct={product.deltaPct} abs={product.deltaAbs} />
+              {product.deltaAbs !== null && product.deltaAbs !== 0 && (
+                <span className={`movement__delta movement__delta--${trend}`}>
+                  {formatSignedPrice(product.deltaAbs, 2)}
+                </span>
+              )}
+            </>
+          )}
         </span>
-      </span>
-      <span className="movement__chip">
-        {isNew ? (
-          <span className="badge badge--new" data-micro="true">Nuevo</span>
-        ) : (
-          <>
-            <ChipDelta pct={product.deltaPct} abs={product.deltaAbs} />
-            {product.deltaAbs !== null && product.deltaAbs !== 0 && (
-              <span className={`movement__delta movement__delta--${trend}`}>
-                {formatSignedPrice(product.deltaAbs, 2)}
-              </span>
-            )}
-          </>
-        )}
       </span>
     </a>
   )

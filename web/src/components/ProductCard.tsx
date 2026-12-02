@@ -6,13 +6,21 @@ import PvprLine from './PvprLine'
 import {
   formatDayMonth,
   formatDayMonthNumeric,
+  formatPrice,
+  formatSignedPrice,
 } from '../lib/format'
-import { isAtHistoricalMin, movementTrend, type Product } from '../lib/data'
+import {
+  isAtHistoricalMin,
+  movementTrend,
+  type FavoriteSaved,
+  type Product,
+} from '../lib/data'
 import { productHref } from '../lib/router'
 
 interface ProductCardProps {
   product: Product
   isFavorite: boolean
+  savedMeta?: FavoriteSaved | null
   onToggleFavorite: (sku: string) => void
   onOpen?: () => void
 }
@@ -20,6 +28,7 @@ interface ProductCardProps {
 export default function ProductCard({
   product,
   isFavorite,
+  savedMeta = null,
   onToggleFavorite,
   onOpen,
 }: ProductCardProps) {
@@ -44,6 +53,12 @@ export default function ProductCard({
     product.pvpr !== null && product.discountPvpr !== null && product.discountPvpr > 0
       ? -product.discountPvpr
       : null
+  const savedDiff =
+    isFavorite && savedMeta && product.currentPrice !== null
+      ? product.currentPrice - savedMeta.price
+      : null
+  const savedFlat = savedDiff !== null && Math.round(Math.abs(savedDiff) * 100) === 0
+  const savedDirection = savedDiff !== null && savedDiff < 0 ? 'down' : 'up'
 
   return (
     <article className="card" data-card="true" data-sku={product.sku}>
@@ -80,7 +95,9 @@ export default function ProductCard({
               onToggleFavorite(product.sku)
             }}
           >
-            <Star size={16} strokeWidth={1.6} fill={isFavorite ? 'currentColor' : 'none'} />
+            <span className="card__fav-glyph">
+              <Star size={16} strokeWidth={1.6} fill={isFavorite ? 'currentColor' : 'none'} />
+            </span>
           </button>
         </div>
       </div>
@@ -121,6 +138,24 @@ export default function ProductCard({
           <PvprLine pvpr={product.pvpr} pct={pvprPct} />
         </div>
       </div>
+
+      {savedDiff !== null && savedMeta && (
+        <p className="card__saved">
+          {savedFlat ? (
+            <>
+              Guardado el {formatDayMonth(savedMeta.date)} a {formatPrice(savedMeta.price)} · mismo
+              precio
+            </>
+          ) : (
+            <>
+              Desde que lo guardaste:{' '}
+              <span className={`card__saved-delta is-${savedDirection}`}>
+                {savedDirection === 'down' ? '▼' : '▲'} {formatSignedPrice(savedDiff, 2)}
+              </span>
+            </>
+          )}
+        </p>
+      )}
 
       <div className="card__foot">
         <span className="card__availability">

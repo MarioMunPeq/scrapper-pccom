@@ -648,6 +648,14 @@ export function priceHistogram(
 /* ------------------------------------------------------------------ */
 
 const FAVORITES_KEY = 'pccom:favorites'
+const FAVORITES_META_KEY = 'pccom:favorites:meta'
+
+export interface FavoriteSaved {
+  /** Fecha local en formato ISO (YYYY-MM-DD). */
+  date: string
+  /** Precio en el momento de guardar. */
+  price: number
+}
 
 export function loadFavorites(): Set<string> {
   try {
@@ -666,6 +674,34 @@ export function saveFavorites(favorites: Set<string>): void {
     window.localStorage.setItem(FAVORITES_KEY, JSON.stringify([...favorites]))
   } catch {
     /* localStorage puede estar bloqueado; los favoritos siguen en memoria */
+  }
+}
+
+export function loadFavoriteMeta(): Record<string, FavoriteSaved> {
+  try {
+    const raw = window.localStorage.getItem(FAVORITES_META_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const result: Record<string, FavoriteSaved> = {}
+    for (const [sku, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!value || typeof value !== 'object') continue
+      const candidate = value as { date?: unknown; price?: unknown }
+      if (typeof candidate.date !== 'string' || typeof candidate.price !== 'number') continue
+      if (!Number.isFinite(candidate.price)) continue
+      result[sku] = { date: candidate.date, price: candidate.price }
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+export function saveFavoriteMeta(meta: Record<string, FavoriteSaved>): void {
+  try {
+    window.localStorage.setItem(FAVORITES_META_KEY, JSON.stringify(meta))
+  } catch {
+    /* localStorage puede estar bloqueado; los metadatos siguen en memoria */
   }
 }
 

@@ -48,15 +48,19 @@ export default function Segmented({ options, value, onChange, ariaLabel }: Segme
       <span className="segmented__thumb" aria-hidden="true" />
       {options.map((option) => {
         const active = option.value === value
+        const empty = option.count === 0
         return (
           <button
             key={option.value}
             type="button"
-            className={`segmented__option${active ? ' is-active' : ''}`}
+            className={`segmented__option${active ? ' is-active' : ''}${empty ? ' is-empty' : ''}`}
             role="tab"
             aria-selected={active}
+            aria-disabled={empty || undefined}
             data-active={active ? 'true' : 'false'}
-            onClick={() => onChange(option.value)}
+            onClick={() => {
+              if (!empty) onChange(option.value)
+            }}
           >
             {option.label}
             {option.count !== undefined && (

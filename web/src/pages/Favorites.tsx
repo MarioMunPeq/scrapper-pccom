@@ -1,12 +1,13 @@
 import { Star } from 'lucide-react'
 import ProductCard from '../components/ProductCard'
-import type { Product } from '../lib/data'
+import type { FavoriteSaved, Product } from '../lib/data'
 import { formatNumber } from '../lib/format'
 import { HREFS } from '../lib/router'
 
 interface FavoritesProps {
   products: Product[]
   favorites: Set<string>
+  favoriteMeta: Record<string, FavoriteSaved>
   onToggleFavorite: (sku: string) => void
   onOpenProduct: (sku: string) => void
 }
@@ -14,6 +15,7 @@ interface FavoritesProps {
 export default function Favorites({
   products,
   favorites,
+  favoriteMeta,
   onToggleFavorite,
   onOpenProduct,
 }: FavoritesProps) {
@@ -49,6 +51,7 @@ export default function Favorites({
                 key={product.sku}
                 product={product}
                 isFavorite={favorites.has(product.sku)}
+                savedMeta={favoriteMeta[product.sku] ?? null}
                 onToggleFavorite={onToggleFavorite}
                 onOpen={() => onOpenProduct(product.sku)}
               />

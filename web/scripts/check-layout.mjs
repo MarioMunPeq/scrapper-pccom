@@ -1149,6 +1149,104 @@ async function checkRealData(browser, base) {
       homeRanges.slice(0, 3).join(' | ')
     )
 
+    const rangeOverlap = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.range-row')]
+      let overlaps = 0
+      for (const row of rows) {
+        const tag = row.querySelector('.range-row__tag')
+        const bar = row.querySelector('.range-row__bar')
+        if (!tag || !bar) continue
+        const a = tag.getBoundingClientRect()
+        const b = bar.getBoundingClientRect()
+        const intersects = !(
+          a.right <= b.left ||
+          a.left >= b.right ||
+          a.bottom <= b.top ||
+          a.top >= b.bottom
+        )
+        if (intersects) overlaps += 1
+      }
+      return { rows: rows.length, overlaps }
+    })
+    check(
+      `Home ${viewport.name} · badge MEDIANA sin solapar la barra`,
+      rangeOverlap.rows > 0 && rangeOverlap.overlaps === 0,
+      JSON.stringify(rangeOverlap)
+    )
+
+    if (width < 640) {
+      const movementsLayout = await page.evaluate(() => {
+        const seg = document.querySelector('.movements__head .segmented')
+        const options = [...document.querySelectorAll('.movements__head .segmented__option')]
+        const style = seg ? getComputedStyle(seg) : null
+        const segRect = seg ? seg.getBoundingClientRect() : null
+        const clipped = segRect
+          ? options.filter((el) => {
+              const rect = el.getBoundingClientRect()
+              return rect.right > segRect.right + 1 || rect.left < segRect.left - 1
+            }).length
+          : options.length
+        const names = [...document.querySelectorAll('.movement__name')]
+        const multiLine = names.filter((el) => {
+          const line = Number.parseFloat(getComputedStyle(el).lineHeight) || 20
+          return el.getBoundingClientRect().height > line * 2 * 1.15 + 1
+        }).length
+        const hint = document.querySelector('.movements__hint')
+        return {
+          scroll: seg ? seg.scrollWidth : 0,
+          client: seg ? seg.clientWidth : 0,
+          overflowX: style ? style.overflowX : '',
+          clipped,
+          multiLine,
+          names: names.length,
+          hintTop: hint ? Math.round(hint.getBoundingClientRect().top) : 0,
+          segBottom: segRect ? Math.round(segRect.bottom) : 0,
+        }
+      })
+      check(
+        `Home ${viewport.name} · pestañas de Movimientos sin recortes`,
+        (movementsLayout.scroll <= movementsLayout.client + 1 ||
+          movementsLayout.overflowX === 'auto' ||
+          movementsLayout.overflowX === 'scroll') &&
+          movementsLayout.clipped === 0,
+        JSON.stringify(movementsLayout)
+      )
+      check(
+        `Home ${viewport.name} · nombres de movimiento máx. 2 líneas`,
+        movementsLayout.names > 0 && movementsLayout.multiLine === 0,
+        `${movementsLayout.multiLine}/${movementsLayout.names}`
+      )
+      check(
+        `Home ${viewport.name} · "vs" debajo de las pestañas`,
+        movementsLayout.hintTop >= movementsLayout.segBottom + 6,
+        `${movementsLayout.hintTop} ≥ ${movementsLayout.segBottom}+6`
+      )
+
+      await page.evaluate(() =>
+        window.scrollTo(0, document.documentElement.scrollHeight)
+      )
+      await page.waitForTimeout(400)
+      const bottomGap = await page.evaluate(() => {
+        const footer = document.querySelector('.site-footer')
+        const tab = document.querySelector('.tab-bar')
+        if (!footer || !tab) return null
+        const inner = document.querySelector('.site-footer__inner')
+        const last = inner ? [...inner.children].pop() : null
+        const f = footer.getBoundingClientRect()
+        const t = tab.getBoundingClientRect()
+        const l = last ? last.getBoundingClientRect() : null
+        return {
+          footer: Math.round((t.top - f.bottom) * 10) / 10,
+          last: l ? Math.round((t.top - l.bottom) * 10) / 10 : null,
+        }
+      })
+      check(
+        `Home ${viewport.name} · hueco inferior sobre la tab bar ≥16px`,
+        bottomGap !== null && bottomGap.footer >= 15.5 && (bottomGap.last === null || bottomGap.last >= 15.5),
+        bottomGap ? JSON.stringify(bottomGap) : 'sin footer'
+      )
+    }
+
     // Catálogo
     errors.length = 0
     await go(page, `${base}#/catalogo`, '.catalog-layout')
@@ -1540,6 +1638,74 @@ async function checkRealData(browser, base) {
     await page.locator('.mobile-filter-btn').click()
     await page.waitForTimeout(400)
     check('Móvil · bottom sheet abierto', await page.locator('.sheet.is-open').isVisible())
+    const sheetAudit = await page.evaluate(() => {
+      const sheet = document.querySelector('.sheet')
+      const body = document.querySelector('.sheet__body')
+      const search = document.querySelector('.sheet__body .search-field')
+      const button = [...document.querySelectorAll('.sheet__foot .btn')].find((el) =>
+        /^Ver \d+ resultados$/.test((el.textContent || '').trim())
+      )
+      const backdrop = document.querySelector('.sheet-backdrop')
+      const tab = document.querySelector('.tab-bar')
+      const z = (el) => (el ? Number(getComputedStyle(el).zIndex) : null)
+      const rect = (el) => (el ? el.getBoundingClientRect() : null)
+      const sheetRect = rect(sheet)
+      const bodyRect = rect(body)
+      const searchRect = rect(search)
+      const buttonRect = rect(button)
+      const hit = buttonRect
+        ? document.elementFromPoint(
+            buttonRect.left + buttonRect.width / 2,
+            buttonRect.top + buttonRect.height / 2
+          )
+        : null
+      return {
+        height: sheetRect ? sheetRect.height : 0,
+        inner: window.innerHeight,
+        button: Boolean(button),
+        buttonHit: Boolean(button && hit && (hit === button || button.contains(hit))),
+        searchVisible: Boolean(
+          searchRect &&
+            bodyRect &&
+            sheetRect &&
+            searchRect.top >= bodyRect.top - 1 &&
+            searchRect.top >= sheetRect.top - 1 &&
+            searchRect.bottom <= bodyRect.bottom + 1
+        ),
+        ariaHidden: tab ? tab.getAttribute('aria-hidden') : null,
+        tabZ: z(tab),
+        backdropZ: z(backdrop),
+        sheetZ: z(sheet),
+        scrollTop: body ? body.scrollTop : null,
+      }
+    })
+    check(
+      'Móvil · hoja al 85 % del alto',
+      Math.abs(sheetAudit.height - sheetAudit.inner * 0.85) <= 2,
+      `${Math.round(sheetAudit.height)} de ${sheetAudit.inner}`
+    )
+    check(
+      'Móvil · botón "Ver n resultados" recibe el toque',
+      sheetAudit.button && sheetAudit.buttonHit,
+      JSON.stringify({ button: sheetAudit.button, hit: sheetAudit.buttonHit })
+    )
+    check(
+      'Móvil · búsqueda visible completa al abrir',
+      sheetAudit.searchVisible && sheetAudit.scrollTop === 0,
+      JSON.stringify({ visible: sheetAudit.searchVisible, scrollTop: sheetAudit.scrollTop })
+    )
+    check(
+      'Móvil · tab bar tapada por el backdrop',
+      sheetAudit.ariaHidden === 'true' &&
+        sheetAudit.tabZ < sheetAudit.backdropZ &&
+        sheetAudit.backdropZ < sheetAudit.sheetZ,
+      JSON.stringify({
+        aria: sheetAudit.ariaHidden,
+        tab: sheetAudit.tabZ,
+        backdrop: sheetAudit.backdropZ,
+        sheet: sheetAudit.sheetZ,
+      })
+    )
     check('Móvil · scroll bloqueado', await page.evaluate(() => document.body.classList.contains('is-locked')))
     const focusedInside = await page.evaluate(() => {
       const sheet = document.querySelector('.sheet')
@@ -1551,6 +1717,95 @@ async function checkRealData(browser, base) {
     check('Móvil · Escape cierra el sheet', !(await page.locator('.sheet.is-open').isVisible()))
     check('Móvil · scroll liberado', await page.evaluate(() => !document.body.classList.contains('is-locked')))
     check('Móvil · sin errores de consola', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await context.close()
+  }
+
+  // Favoritos: estrella táctica y línea de precio guardado
+  section('Favoritos · estrella · 390×844')
+  {
+    const { context, page, errors } = await newPage(browser, { width: 390, height: 844 })
+    await go(page, `${base}#/catalogo`, '.catalog-layout')
+    await page.locator('[data-card="true"] .card__fav').first().click()
+    await page.waitForTimeout(160)
+    await page.goto(`${base}#/favoritos`, { waitUntil: 'load' })
+    await page.waitForSelector('.favorites-head')
+    await page.waitForSelector('[data-card="true"] .card__fav')
+    const fav = await page.evaluate(() => {
+      const card = document.querySelector('[data-card="true"]')
+      const button = card?.querySelector('.card__fav')
+      const glyph = card?.querySelector('.card__fav-glyph')
+      if (!card || !button) return null
+      const c = card.getBoundingClientRect()
+      const b = button.getBoundingClientRect()
+      const g = glyph ? glyph.getBoundingClientRect() : null
+      const style = getComputedStyle(button)
+      return {
+        margins: {
+          left: b.left - c.left,
+          top: b.top - c.top,
+          right: c.right - b.right,
+          bottom: c.bottom - b.bottom,
+        },
+        background: style.backgroundColor,
+        glyph: g ? { width: Math.round(g.width), height: Math.round(g.height) } : null,
+        pressed: button.getAttribute('aria-pressed'),
+        saved: (card.querySelector('.card__saved')?.textContent || '')
+          .replace(/\s+/g, ' ')
+          .trim(),
+      }
+    })
+    check(
+      'Favoritos móvil · estrella táctil 44×44 dentro de la tarjeta',
+      Boolean(
+        fav &&
+          fav.margins.left >= 3.5 &&
+          fav.margins.top >= 3.5 &&
+          fav.margins.right >= 3.5 &&
+          fav.margins.bottom >= 3.5 &&
+          fav.glyph &&
+          fav.glyph.width === 32 &&
+          fav.glyph.height === 32
+      ),
+      fav ? JSON.stringify({ margins: fav.margins, glyph: fav.glyph }) : 'sin tarjeta'
+    )
+    check(
+      'Favoritos móvil · estrella activa sin fondo circular',
+      Boolean(fav && fav.pressed === 'true' && /rgba?\(0, 0, 0, 0\)|transparent/.test(fav.background)),
+      fav ? `${fav.pressed} · ${fav.background}` : 'sin tarjeta'
+    )
+    check(
+      'Favoritos móvil · línea de precio guardado',
+      Boolean(fav && /^Guardado el \d{1,2} [a-z]{3} a .+ · mismo precio$/.test(fav.saved)),
+      fav ? fav.saved : 'sin línea'
+    )
+    await page.evaluate(() => {
+      const key = 'pccom:favorites:meta'
+      const raw = localStorage.getItem(key)
+      if (!raw) return
+      const meta = JSON.parse(raw)
+      const sku = Object.keys(meta)[0]
+      if (!sku) return
+      meta[sku].price = Number(meta[sku].price) + 100
+      localStorage.setItem(key, JSON.stringify(meta))
+    })
+    await page.reload({ waitUntil: 'load' })
+    await page.waitForSelector('.favorites-head')
+    await page.waitForSelector('.card__saved')
+    const changedSaved = await page.evaluate(() => {
+      const el = document.querySelector('.card__saved')
+      const delta = el?.querySelector('.card__saved-delta')
+      return {
+        text: (el?.textContent || '').replace(/\s+/g, ' ').trim(),
+        color: delta ? getComputedStyle(delta).color : '',
+      }
+    })
+    check(
+      'Favoritos móvil · precio cambiado desde que se guardó',
+      /^Desde que lo guardaste: ▼ −/.test(changedSaved.text) &&
+        /61, 220, 151/.test(changedSaved.color),
+      `${changedSaved.text} · ${changedSaved.color}`
+    )
+    check('Favoritos estrella · sin errores de consola', errors.length === 0, errors.slice(0, 2).join(' | '))
     await context.close()
   }
 

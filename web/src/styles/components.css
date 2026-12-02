@@ -155,7 +155,7 @@
    -------------------------------------------------------------------------- */
 .tab-bar {
   position: fixed;
-  z-index: 60;
+  z-index: 40;
   left: 0;
   right: 0;
   bottom: 0;
@@ -278,6 +278,10 @@
 }
 
 @media (max-width: 639px) {
+  .app {
+    padding-bottom: calc(82px + env(safe-area-inset-bottom));
+  }
+
   .site-footer__inner {
     flex-direction: column;
     align-items: flex-start;
@@ -691,6 +695,11 @@
 
 .segmented__option.is-active {
   color: var(--text);
+}
+
+.segmented__option.is-empty {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .segmented__count {
@@ -1263,6 +1272,11 @@
   color: var(--text-3);
 }
 
+/* En escritorio los precios y el chip siguen siendo columnas independientes. */
+.movement__side {
+  display: contents;
+}
+
 .movement__prices {
   text-align: right;
   white-space: nowrap;
@@ -1319,13 +1333,38 @@
 
 @media (max-width: 639px) {
   .movements__head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
     padding: 12px 16px;
+  }
+
+  .movements__head .segmented {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .movements__head .segmented::-webkit-scrollbar {
+    display: none;
+  }
+
+  .movements__hint {
+    margin-top: 8px;
+  }
+
+  .movements__list {
+    padding-inline: 16px;
   }
 
   .movement {
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px 12px;
-    padding: 14px 16px;
+    align-items: start;
+    gap: 12px;
+    padding: 14px 0;
   }
 
   .movement__pos,
@@ -1334,21 +1373,44 @@
   }
 
   .movement__name {
+    display: -webkit-box;
+    overflow: hidden;
     font-size: 14px;
     line-height: 20px;
+    white-space: normal;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .movement__meta {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .movement__side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: flex-start;
+    gap: 4px;
+    min-width: 96px;
+    grid-column: 2;
+    grid-row: 1;
   }
 
   .movement__prices {
     text-align: right;
   }
 
-  .movement__chip {
-    grid-column: 2;
-    justify-content: flex-end;
+  .movement__old {
+    display: none;
   }
 
-  .movement__meta {
-    grid-column: 1 / -1;
+  .movement__chip {
+    align-items: flex-end;
+    justify-content: flex-start;
   }
 }
 
@@ -1359,7 +1421,7 @@
 
 .range-row {
   display: grid;
-  grid-template-columns: 168px minmax(0, 1fr) 52px 56px;
+  grid-template-columns: 208px minmax(0, 1fr) 52px 56px;
   align-items: center;
   gap: 24px;
   min-height: 44px;
@@ -1386,6 +1448,7 @@
 
 .range-row__tag {
   display: inline-flex;
+  flex: none;
   align-items: center;
   height: 16px;
   padding-inline: 4px;
@@ -1439,8 +1502,31 @@
 
 @media (max-width: 639px) {
   .range-row {
-    grid-template-columns: 132px minmax(0, 1fr) 44px;
-    gap: 12px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'label count'
+      'track track';
+    gap: 8px 12px;
+    min-height: 0;
+    padding: 14px 0;
+  }
+
+  .range-row__label {
+    grid-area: label;
+  }
+
+  .range-row__count {
+    grid-area: count;
+  }
+
+  .range-row__track {
+    grid-area: track;
+    width: 100%;
+    border-radius: 4px;
+  }
+
+  .range-row__bar {
+    border-radius: 4px;
   }
 
   .range-row__pct {
@@ -2326,24 +2412,39 @@
   z-index: 2;
   display: grid;
   place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -12px -12px 0 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+  transition: color 140ms linear;
+}
+
+.card__fav-glyph {
+  display: grid;
+  place-items: center;
   width: 32px;
   height: 32px;
-  margin: -8px -8px 0 0;
   border-radius: 50%;
-  color: var(--text-3);
-  transition:
-    background-color 140ms linear,
-    color 140ms linear;
+  transition: background-color 140ms linear;
 }
 
 .card__fav:hover {
-  background: var(--surface-3);
   color: var(--text);
+}
+
+.card__fav:hover .card__fav-glyph {
+  background: var(--surface-3);
 }
 
 .card__fav.is-on {
   color: var(--accent);
-  background: var(--accent-soft);
+  background: transparent;
+}
+
+.card__fav.is-on .card__fav-glyph {
+  background: transparent;
 }
 
 .card__badges {
@@ -2438,6 +2539,19 @@
   margin-top: 4px;
 }
 
+.card__saved {
+  margin-top: 10px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.card__saved-delta {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* Línea de PVPR compartida por tarjeta y ficha --------------------------- */
 .pvpr-line {
   display: flex;
@@ -2520,12 +2634,6 @@
 
   .card__price-main {
     line-height: 30px;
-  }
-
-  .card__fav {
-    width: 40px;
-    height: 40px;
-    margin: -10px -10px 0 0;
   }
 
   .card-skeleton {
@@ -3400,7 +3508,7 @@
 .sheet-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: 60;
   background: rgba(0, 0, 0, 0.58);
   opacity: 0;
   transition: opacity 240ms linear;
@@ -3410,15 +3518,20 @@
   opacity: 1;
 }
 
+.is-sheet-open .tab-bar {
+  pointer-events: none;
+}
+
 .sheet {
   position: fixed;
-  z-index: 71;
+  z-index: 70;
   left: 0;
   right: 0;
   bottom: 0;
   display: flex;
   flex-direction: column;
-  max-height: 88vh;
+  height: 85vh;
+  height: 85dvh;
   border-top: 1px solid var(--border-strong);
   border-radius: 20px 20px 0 0;
   background: var(--surface-1);
@@ -3463,20 +3576,23 @@
 
 .sheet__body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 20px;
+  padding: 0 20px 8px;
   -webkit-overflow-scrolling: touch;
 }
 
 .sheet__foot {
   display: flex;
+  align-items: center;
   gap: 12px;
-  padding: 16px 20px calc(16px + env(safe-area-inset-bottom));
+  height: 72px;
+  padding: 12px 16px;
   border-top: 1px solid var(--border);
 }
 
-.sheet__foot .btn {
+.sheet__foot .btn--primary {
   flex: 1;
 }
 

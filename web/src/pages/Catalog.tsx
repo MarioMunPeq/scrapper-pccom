@@ -9,6 +9,7 @@ import {
   countActiveFilters,
   filterProducts,
   sortProducts,
+  type FavoriteSaved,
   type Filters,
   type Meta,
   type Product,
@@ -30,6 +31,7 @@ interface CatalogProps {
   filters: Filters
   sort: SortKey
   favorites: Set<string>
+  favoriteMeta: Record<string, FavoriteSaved>
   page: number
   loading?: boolean
   onPageChange: (page: number) => void
@@ -63,6 +65,7 @@ export default function Catalog({
   filters,
   sort,
   favorites,
+  favoriteMeta,
   page,
   loading = false,
   onPageChange,
@@ -247,6 +250,7 @@ export default function Catalog({
                       key={product.sku}
                       product={product}
                       isFavorite={favorites.has(product.sku)}
+                      savedMeta={favoriteMeta[product.sku] ?? null}
                       onToggleFavorite={onToggleFavorite}
                       onOpen={() => onOpenProduct(product.sku)}
                     />

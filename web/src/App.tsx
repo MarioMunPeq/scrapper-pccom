@@ -12,10 +12,13 @@ import {
   defaultSort,
   initialFilters,
   loadDataset,
+  loadFavoriteMeta,
   loadFavorites,
+  saveFavoriteMeta,
   saveFavorites,
   SORT_ORDER,
   type Dataset,
+  type FavoriteSaved,
   type Filters,
   type Meta,
   type SortKey,
@@ -40,6 +43,13 @@ const EMPTY_META: Meta = {
 
 function asSort(value: string | undefined, fallback: SortKey): SortKey {
   return value && (SORT_ORDER as string[]).includes(value) ? (value as SortKey) : fallback
+}
+
+function todayIso(): string {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`
 }
 
 function LoadingView() {
@@ -75,6 +85,9 @@ export default function App() {
   const [sort, setSort] = useState<SortKey>('price-asc')
   const [page, setPage] = useState(1)
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites())
+  const [favoriteMeta, setFavoriteMeta] = useState<Record<string, FavoriteSaved>>(() =>
+    loadFavoriteMeta()
+  )
   const [originView, setOriginView] = useState<'home' | 'catalog' | 'favorites'>('catalog')
 
   const mainRef = useRef<HTMLElement>(null)
@@ -174,6 +187,8 @@ export default function App() {
   }, [routeKey])
 
   const toggleFavorite = useCallback((sku: string) => {
+    const removing = favorites.has(sku)
+    const product = dataset?.products.find((item) => item.sku === sku)
     setFavorites((current) => {
       const next = new Set(current)
       if (next.has(sku)) next.delete(sku)
@@ -181,7 +196,17 @@ export default function App() {
       saveFavorites(next)
       return next
     })
-  }, [])
+    setFavoriteMeta((current) => {
+      const next = { ...current }
+      if (removing) {
+        delete next[sku]
+      } else if (product && product.currentPrice !== null) {
+        next[sku] = { date: todayIso(), price: product.currentPrice }
+      }
+      saveFavoriteMeta(next)
+      return next
+    })
+  }, [dataset, favorites])
 
   const openProduct = useCallback((sku: string) => {
     const currentHash = window.location.hash || '#/'
@@ -281,6 +306,7 @@ export default function App() {
           filters={filters}
           sort={sort}
           favorites={favorites}
+          favoriteMeta={favoriteMeta}
           page={page}
           onPageChange={setPage}
           onFiltersChange={setFilters}
@@ -296,6 +322,7 @@ export default function App() {
         <Favorites
           products={products}
           favorites={favorites}
+          favoriteMeta={favoriteMeta}
           onToggleFavorite={toggleFavorite}
           onOpenProduct={openProduct}
         />
@@ -320,6 +347,7 @@ export default function App() {
     filters,
     sort,
     favorites,
+    favoriteMeta,
     page,
     selected,
     series,
