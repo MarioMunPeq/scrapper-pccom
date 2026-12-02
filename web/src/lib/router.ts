@@ -1,4 +1,4 @@
-export type View = 'home' | 'catalog' | 'product' | 'favorites'
+export type View = 'home' | 'catalog' | 'product' | 'favorites' | 'black-friday'
 
 export interface CatalogParams {
   q?: string
@@ -129,6 +129,10 @@ export function parseRoute(hash: string): Route {
     return { view: 'favorites', sku: null, catalog: null, hash }
   }
 
+  if (pathPart === '/black-friday' || pathPart.startsWith('/black-friday')) {
+    return { view: 'black-friday', sku: null, catalog: null, hash }
+  }
+
   return { view: 'home', sku: null, catalog: null, hash }
 }
 
@@ -140,6 +144,7 @@ export const HREFS = {
   home: '#/',
   catalog: '#/catalogo',
   favorites: '#/favoritos',
+  blackFriday: '#/black-friday',
 }
 
 export function catalogHref(params?: CatalogParams): string {
@@ -163,9 +168,12 @@ export function catalogHref(params?: CatalogParams): string {
   return text ? `${HREFS.catalog}?${text}` : HREFS.catalog
 }
 
-export function navActive(view: View): 'home' | 'catalog' | 'favorites' | null {
+export function navActive(
+  view: View
+): 'home' | 'catalog' | 'favorites' | 'black-friday' | null {
   if (view === 'home') return 'home'
   if (view === 'catalog' || view === 'product') return 'catalog'
   if (view === 'favorites') return 'favorites'
+  if (view === 'black-friday') return 'black-friday'
   return null
 }

@@ -5,7 +5,6 @@ import {
   formatDayMonth,
   formatFullDate,
   formatPercent,
-  formatPrice,
   formatPrice2,
   isoFromDay,
 } from '../lib/format'
@@ -27,14 +26,42 @@ export interface PriceChartMilestone {
   label: string
 }
 
+export interface PriceChartRefLine {
+  value: number
+  label?: string
+}
+
+export interface PriceChartBand {
+  from: string
+  to: string
+  label?: string
+}
+
+export interface PriceChartTooltipRow {
+  label: string
+  value: string
+}
+
 interface PriceChartProps {
   points: PricePoint[] | [string, number][]
   pvpr?: number | null
   bars?: PriceChartBar[]
   milestones?: PriceChartMilestone[]
+  /** Líneas horizontales de referencia (por ejemplo, la base 100). */
+  refLines?: PriceChartRefLine[]
+  /** Franjas de fechas con fondo suave (por ejemplo, la campaña). */
+  bands?: PriceChartBand[]
   height?: number
   chartLabel?: string
   emptyLabel?: string
+  /** Formato del valor principal y del eje Y. Por defecto, euros. */
+  valueFormat?: (value: number) => string
+  /** Etiqueta de la fila de barras en el tooltip. */
+  barLabel?: string
+  /** Formato del valor de las barras en el tooltip. */
+  barFormat?: (value: number) => string
+  /** Filas extra del tooltip, indexadas por fecha ISO. */
+  tooltipRows?: Record<string, PriceChartTooltipRow[]>
   /** Días de zona futura tras el último scrape (máximo 7). */
   futureDays?: number
 }
@@ -106,9 +133,15 @@ export default function PriceChart({
   pvpr = null,
   bars = [],
   milestones = [],
+  refLines = [],
+  bands = [],
   height = 320,
   chartLabel = 'Evolución del precio',
   emptyLabel = 'Sin datos de precio todavía',
+  valueFormat,
+  barLabel = 'PCs que bajan',
+  barFormat,
+  tooltipRows,
   futureDays = 7,
 }: PriceChartProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -189,6 +222,8 @@ export default function PriceChart({
         milestoneLayout: [],
         barLayout: [],
         barMax: 0,
+        bandLayout: [],
+        refLineLayout: [],
         axis: emptyAxis,
       }
     }
@@ -207,6 +242,9 @@ export default function PriceChart({
     // explícitamente (switch de la cabecera del gráfico).
     const values = series.map((point) => point.value)
     if (pvpr !== null && Number.isFinite(pvpr) && pvpr > 0) values.push(pvpr)
+    for (const line of refLines) {
+      if (Number.isFinite(line.value)) values.push(line.value)
+    }
     const axis = buildAxis(values)
 
     const x = (day: number) => margin.left + ((day - domainStart) / span) * innerW
@@ -255,6 +293,32 @@ export default function PriceChart({
       future && dataEnd < domainEnd
         ? { x: x(dataEnd), y: margin.top, width: x(domainEnd) - x(dataEnd), height: innerH }
         : null
+
+    // Franjas de campaña: fondo suave detrás de la serie. Se extiende el borde
+    // derecho un día para incluir la fecha final completa.
+    const bandLayout = bands
+      .map((band) => {
+        const from = dayNumber(band.from)
+        const to = dayNumber(band.to)
+        if (!Number.isFinite(from) || !Number.isFinite(to)) return null
+        const start = Math.min(from, to)
+        const end = Math.max(from, to)
+        const left = Math.max(margin.left, x(start))
+        const right = Math.min(margin.left + innerW, x(end + 1))
+        if (right - left < 1) return null
+        const label = band.label || ''
+        const labelWidth = Math.max(0, label.length * 5.8)
+        const labelX = Math.min(
+          Math.max((left + right) / 2, margin.left + labelWidth / 2),
+          margin.left + innerW - labelWidth / 2
+        )
+        return { x: left, width: right - left, label, labelX }
+      })
+      .filter((band): band is NonNullable<typeof band> => band !== null)
+
+    const refLineLayout = refLines
+      .filter((line) => Number.isFinite(line.value))
+      .map((line) => ({ value: line.value, y: y(line.value), label: line.label || '' }))
 
     // Etiquetas de hitos en una franja reservada de 28px SOBRE el área del
     // gráfico. Nunca pisan la rejilla ni la etiqueta de zona futura.
@@ -320,9 +384,11 @@ export default function PriceChart({
       milestoneLayout,
       barLayout,
       barMax,
+      bandLayout,
+      refLineLayout,
       axis,
     }
-  }, [series, width, height, isMobile, pvpr, bars, milestones])
+  }, [series, width, height, isMobile, pvpr, bars, milestones, refLines, bands])
 
   const hasLayout = 'plotted' in layout
 
@@ -403,6 +469,8 @@ export default function PriceChart({
   }
 
   const svgHeight = Math.max(120, height)
+  const formatValue = valueFormat ?? formatAxisEuro
+  const formatBar = barFormat ?? ((value: number) => String(value))
   const activePoint = hover && hasLayout ? layout.plotted[hover.index] : null
   const activePrevious =
     activePoint && hasLayout && hover && hover.index > 0 ? layout.plotted[hover.index - 1] : null
@@ -420,12 +488,12 @@ export default function PriceChart({
     const delta = first.value !== 0 ? ((last.value - first.value) / first.value) * 100 : 0
     return `${chartLabel}. ${formatDayMonth(first.date)} a ${formatDayMonth(
       last.date
-    )}. Entre ${formatPrice(min, 'kpi')} y ${formatPrice(max, 'kpi')}. Variación ${formatPercent(delta)}.`
-  }, [series, chartLabel, emptyLabel])
+    )}. Entre ${formatValue(min)} y ${formatValue(max)}. Variación ${formatPercent(delta)}.`
+  }, [series, chartLabel, emptyLabel, formatValue])
 
   const liveText =
     activePoint && hasLayout
-      ? `${formatFullDate(activePoint.date)}: ${formatPrice2(activePoint.value)}${
+      ? `${formatFullDate(activePoint.date)}: ${formatValue(activePoint.value)}${
           activePrevious
             ? `, variación ${formatPercent(
                 ((activePoint.value - activePrevious.value) / activePrevious.value) * 100
@@ -491,6 +559,29 @@ export default function PriceChart({
 
         {hasLayout && (
           <>
+            {layout.bandLayout.map((band) => (
+              <g key={`band-${band.x}-${band.width}`}>
+                <rect
+                  x={band.x}
+                  y={layout.top}
+                  width={band.width}
+                  height={layout.innerH}
+                  className="chart__band"
+                />
+                {band.label && (
+                  <text
+                    x={band.labelX}
+                    y={layout.top + 14}
+                    textAnchor="middle"
+                    className="chart__band-label"
+                    data-micro="true"
+                  >
+                    {band.label}
+                  </text>
+                )}
+              </g>
+            ))}
+
             {layout.futureRect && layout.futureRect.width > 0 && (
               <>
                 <rect
@@ -566,8 +657,30 @@ export default function PriceChart({
                   className="chart__axis-text"
                   data-axis="y"
                 >
-                  {formatAxisEuro(tick.value)}
+                  {formatValue(tick.value)}
                 </text>
+              </g>
+            ))}
+
+            {layout.refLineLayout.map((line) => (
+              <g key={`ref-${line.value}`}>
+                <line
+                  x1={layout.left}
+                  x2={layout.right}
+                  y1={line.y}
+                  y2={line.y}
+                  className="chart__ref-line"
+                />
+                {line.label && (
+                  <text
+                    x={layout.right}
+                    y={line.y - 6}
+                    textAnchor="end"
+                    className="chart__ref-label"
+                  >
+                    {line.label}
+                  </text>
+                )}
               </g>
             ))}
 
@@ -696,7 +809,7 @@ export default function PriceChart({
           style={{ left: tooltipLeft, transform: tooltipTransform }}
         >
           <div className="chart-tooltip__date">{formatFullDate(activePoint.date)}</div>
-          <div className="chart-tooltip__price">{formatPrice2(activePoint.value)}</div>
+          <div className="chart-tooltip__price">{formatValue(activePoint.value)}</div>
           {activePrevious && (
             <div className="chart-tooltip__row">
               <span>vs. anterior</span>
@@ -719,10 +832,16 @@ export default function PriceChart({
               <strong>{formatPrice2(pvpr)}</strong>
             </div>
           )}
+          {tooltipRows?.[activePoint.date]?.map((row) => (
+            <div className="chart-tooltip__row" key={`${activePoint.date}-${row.label}`}>
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+            </div>
+          ))}
           {activeBar && (
             <div className="chart-tooltip__row">
-              <span>PCs que bajan</span>
-              <strong className="is-down">{activeBar.value}</strong>
+              <span>{barLabel}</span>
+              <strong className="is-down">{formatBar(activeBar.value)}</strong>
             </div>
           )}
           {hover.milestone && <div className="chart-tooltip__hito">{hover.milestone}</div>}

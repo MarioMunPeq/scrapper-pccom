@@ -44,10 +44,15 @@ export default function SiteHeader({ view, favoritesCount, updatedLabel }: SiteH
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
-  const items: { key: 'home' | 'catalog' | 'favorites'; label: string; href: string }[] = [
+  const items: {
+    key: 'home' | 'catalog' | 'favorites' | 'black-friday'
+    label: string
+    href: string
+  }[] = [
     { key: 'home', label: 'Resumen', href: HREFS.home },
     { key: 'catalog', label: 'Catálogo', href: HREFS.catalog },
     { key: 'favorites', label: 'Favoritos', href: HREFS.favorites },
+    { key: 'black-friday', label: 'Black Friday', href: HREFS.blackFriday },
   ]
 
   return (

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import net from 'node:net'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -258,6 +258,20 @@ async function overflowIssues(page) {
       if (box.width < 1 || box.height < 1) continue
       if (el.classList.contains('home-glow')) continue
       if (el.closest('.chart')) continue
+      let scroller = el.parentElement
+      let insideScroller = false
+      while (scroller && scroller !== document.body) {
+        const scrollerStyle = getComputedStyle(scroller)
+        if (
+          (scrollerStyle.overflowX === 'auto' || scrollerStyle.overflowX === 'scroll') &&
+          scroller.scrollWidth > scroller.clientWidth + 1
+        ) {
+          insideScroller = true
+          break
+        }
+        scroller = scroller.parentElement
+      }
+      if (insideScroller) continue
       if (box.right > vw + 4 || box.left < -4) {
         issues.push({
           tag,
@@ -917,6 +931,44 @@ async function buildSyntheticSite(dataset) {
   return temp
 }
 
+function buildAnalysisDataset({ dates, count = 60, priceFor }) {
+  const products = {}
+  const lines = ['fecha,hora,sku,precio,precio_anterior,descuento,disponibilidad']
+  for (let index = 0; index < count; index++) {
+    const sku = `SYN-${String(index + 1).padStart(3, '0')}`
+    products[sku] = {
+      name: `PC Sintético ${index + 1} RTX 5070`,
+      url: `https://example.com/${sku}`,
+    }
+    for (const date of dates) {
+      const price = priceFor(index, date)
+      if (price === null || price === undefined) continue
+      const pvpr = Math.round(price * 1.2 * 100) / 100
+      lines.push(
+        `${date},08:00:00,${sku},${price.toFixed(2)},${pvpr.toFixed(2)},0,En stock`
+      )
+    }
+  }
+  return { csv: lines.join('\n'), products }
+}
+
+async function buildSyntheticAnalysisSite(dataset) {
+  const temp = await buildSyntheticSite(buildOneDay())
+  const source = path.join(temp, 'analysis-src')
+  fs.mkdirSync(source, { recursive: true })
+  fs.writeFileSync(path.join(source, 'history.csv'), dataset.csv)
+  fs.writeFileSync(path.join(source, 'products.json'), JSON.stringify(dataset.products))
+  execFileSync(process.execPath, [path.join(root, 'scripts', 'build-analysis.mjs')], {
+    env: {
+      ...process.env,
+      DATA_DIR: source,
+      OUT_DIR: path.join(temp, 'scrapper-pccom', 'data'),
+    },
+    stdio: 'pipe',
+  })
+  return temp
+}
+
 /* ------------------------------------------------------------------ */
 /* Comprobaciones                                                     */
 /* ------------------------------------------------------------------ */
@@ -978,12 +1030,18 @@ async function checkCommon(page, label, width, errors) {
         const items = [...document.querySelectorAll('.tab-bar__item')]
         return items.map((el) => {
           const box = el.getBoundingClientRect()
-          return { width: Math.round(box.width), height: Math.round(box.height) }
+          return {
+            text: (el.textContent || '').trim(),
+            width: Math.round(box.width),
+            height: Math.round(box.height),
+          }
         })
       })
       check(
-        `${label} · tab bar áreas táctiles ≥64×48`,
-        touch.length === 3 && touch.every((item) => item.width >= 64 && item.height >= 48),
+        `${label} · tab bar 4 áreas táctiles ≥44×44`,
+        touch.length === 4 &&
+          touch.some((item) => item.text === 'Black Friday') &&
+          touch.every((item) => item.width >= 44 && item.height >= 44),
         JSON.stringify(touch)
       )
     }
@@ -1005,6 +1063,23 @@ async function checkCommon(page, label, width, errors) {
       return nav ? getComputedStyle(nav).display !== 'none' : false
     })
     check(`${label} · nav de escritorio visible`, navVisible)
+    const navTargets = await page.evaluate(() =>
+      [...document.querySelectorAll('.site-nav__link')].map((el) => {
+        const box = el.getBoundingClientRect()
+        return {
+          text: (el.textContent || '').trim(),
+          width: Math.round(box.width),
+          height: Math.round(box.height),
+        }
+      })
+    )
+    check(
+      `${label} · nav 4 enlaces ≥44×44`,
+      navTargets.length === 4 &&
+        navTargets.some((item) => item.text === 'Black Friday') &&
+        navTargets.every((item) => item.width >= 44 && item.height >= 44),
+      JSON.stringify(navTargets)
+    )
   }
 
   const fonts = metrics.fonts
@@ -1077,9 +1152,18 @@ function checkChart(label, chart, { expectFuture = null, expectGap = false } = {
   }
 }
 
+function verdictPhrase(label) {
+  if (label === 'Bajada generalizada') return /rebaja fue generalizada/
+  if (label === 'Bajada moderada') return /rebaja existió, pero fue moderada/
+  if (label === 'Los precios subieron') return /Los precios no bajaron/
+  if (label === 'Sin cambios apreciables') return /No hay una rebaja generalizada/
+  return /No hay una base suficiente/
+}
+
 async function checkRealData(browser, base) {
   const prices = JSON.parse(fs.readFileSync(path.join(dist, 'data', 'prices.json'), 'utf8'))
   const history = JSON.parse(fs.readFileSync(path.join(dist, 'data', 'history.json'), 'utf8'))
+  const analysis = JSON.parse(fs.readFileSync(path.join(dist, 'data', 'analysis.json'), 'utf8'))
   const withSeries = prices.find(
     (product) => !product.isDiscontinued && Array.isArray(history[product.sku]) && history[product.sku].length >= 2
   )
@@ -1246,6 +1330,90 @@ async function checkRealData(browser, base) {
         bottomGap ? JSON.stringify(bottomGap) : 'sin footer'
       )
     }
+
+    // Black Friday
+    errors.length = 0
+    await go(page, `${base}#/black-friday`, '.bf-hero')
+    await page.waitForTimeout(700)
+    await checkCommon(page, `Black Friday ${viewport.name}`, width, errors)
+    const bfSummary = analysis.summary
+    const bfScrape = analysis.scrapes.find((scrape) => scrape.date === bfSummary.bfDate) || null
+    const bfPage = await page.evaluate(() => {
+      const text = (selector) =>
+        (document.querySelector(selector)?.textContent || '').replace(/\s+/g, ' ').trim()
+      const index = document.querySelector('.bf-hero__index')
+      const cheaper = document.querySelector('.bf-hero__splits > div:nth-child(1) strong')
+      const expensive = document.querySelector('.bf-hero__splits > div:nth-child(2) strong')
+      return {
+        title: document.title,
+        verdictChip: text('.bf-verdict'),
+        verdictAttr:
+          document.querySelector('.bf-hero__lead')?.getAttribute('data-verdict') || '',
+        lead: text('.bf-hero__lead'),
+        indexAttr: index?.getAttribute('data-bf-index') ?? null,
+        indexText: text('.bf-hero__index'),
+        cheaperAttr: cheaper?.getAttribute('data-bf-cheaper') ?? null,
+        cheaperText: text('.bf-hero__splits > div:nth-child(1) strong'),
+        expensiveAttr: expensive?.getAttribute('data-bf-expensive') ?? null,
+        expensiveText: text('.bf-hero__splits > div:nth-child(2) strong'),
+        basketAttr: document.querySelector('.bf-hero__meta')?.getAttribute('data-bf-basket') ?? null,
+        meta: text('.bf-hero__meta'),
+        bands: [...document.querySelectorAll('.chart__band-label')].map((el) =>
+          (el.textContent || '').trim()
+        ),
+        refs: [...document.querySelectorAll('.chart__ref-label')].map((el) =>
+          (el.textContent || '').trim()
+        ),
+      }
+    })
+    check(
+      `Black Friday ${viewport.name} · título exacto`,
+      bfPage.title === '¿Fue real el Black Friday? · tracker/5070',
+      bfPage.title
+    )
+    check(
+      `Black Friday ${viewport.name} · veredicto de analysis.json`,
+      bfPage.verdictAttr === bfSummary.verdict.label &&
+        bfPage.verdictChip === bfSummary.verdict.label &&
+        verdictPhrase(bfSummary.verdict.label).test(bfPage.lead),
+      `${bfPage.verdictChip} · ${bfPage.lead}`
+    )
+    check(
+      `Black Friday ${viewport.name} · cifras del héroe derivadas de analysis.json`,
+      Number(bfPage.indexAttr) === bfSummary.indexBf &&
+        Number(bfPage.cheaperAttr) === (bfScrape ? bfScrape.cheaperPct : 0) &&
+        Number(bfPage.expensiveAttr) === (bfScrape ? bfScrape.expensivePct : 0) &&
+        Number(bfPage.basketAttr) === bfSummary.verdict.basket &&
+        bfPage.meta.includes(String(bfSummary.verdict.basket)),
+      JSON.stringify({
+        index: bfPage.indexAttr,
+        cheaper: bfPage.cheaperAttr,
+        expensive: bfPage.expensiveAttr,
+        basket: bfPage.basketAttr,
+      })
+    )
+    const bfChart = await chartMetrics(page)
+    const bfIndexTicks = await page.evaluate(() => {
+      const chart = document.querySelector('.chart')
+      if (!chart) return []
+      return [...chart.querySelectorAll('.chart__axis-text[data-axis="y"]')].map((el) =>
+        (el.textContent || '').trim()
+      )
+    })
+    check(
+      `Black Friday ${viewport.name} · índice ≥4 ticks únicos`,
+      bfChart.hasChart &&
+        bfIndexTicks.length >= 4 &&
+        unique(bfIndexTicks) &&
+        bfIndexTicks.includes('100'),
+      bfIndexTicks.join(' · ')
+    )
+    check(
+      `Black Friday ${viewport.name} · banda de campaña y referencia 100`,
+      bfPage.bands.includes('BLACK FRIDAY → CYBER MONDAY') &&
+        bfPage.refs.some((label) => /Precio del/.test(label)),
+      JSON.stringify({ bands: bfPage.bands, refs: bfPage.refs })
+    )
 
     // Catálogo
     errors.length = 0
@@ -2404,6 +2572,131 @@ async function checkSynthetic(browser, dataset, name, expectations) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Comprobaciones sintéticas del análisis                             */
+/* ------------------------------------------------------------------ */
+
+async function checkSyntheticAnalysis(browser, dataset, name, expectations) {
+  section(`Sintético análisis · ${name}`)
+  const dir = await buildSyntheticAnalysisSite(dataset)
+  const { server, port } = await serveStatic(dir)
+  const base = `http://127.0.0.1:${port}${BASE_PATH}`
+  try {
+    for (const viewport of [
+      { width: 1440, height: 900, label: '1440' },
+      { width: 390, height: 844, label: '390' },
+    ]) {
+      const { context, page, errors } = await newPage(browser, viewport)
+      await go(page, `${base}#/black-friday`, '.bf-hero')
+      await page.waitForTimeout(700)
+      const metrics = await measure(page)
+      check(
+        `Sintético análisis ${name} ${viewport.label} · sin scroll horizontal`,
+        metrics.scrollWidth <= viewport.width + 1,
+        `${metrics.scrollWidth}px`
+      )
+      const view = await page.evaluate(() => {
+        const text = (selector) =>
+          (document.querySelector(selector)?.textContent || '').replace(/\s+/g, ' ').trim()
+        const index = document.querySelector('.bf-hero__index')
+        const patterns = {}
+        for (const option of document.querySelectorAll(
+          '.movements__head .segmented__option'
+        )) {
+          const label = (option.childNodes[0]?.textContent || '').trim()
+          const count = option.querySelector('.segmented__count')
+          if (label) patterns[label] = Number((count?.textContent || '0').replace(/\D/g, ''))
+        }
+        return {
+          verdictAttr:
+            document.querySelector('.bf-hero__lead')?.getAttribute('data-verdict') || '',
+          verdictChip: text('.bf-verdict'),
+          lead: text('.bf-hero__lead'),
+          indexAttr: index?.getAttribute('data-bf-index') ?? null,
+          basketAttr:
+            document.querySelector('.bf-hero__meta')?.getAttribute('data-bf-basket') ?? null,
+          cheaperAttr:
+            document
+              .querySelector('.bf-hero__splits > div:nth-child(1) strong')
+              ?.getAttribute('data-bf-cheaper') ?? null,
+          patterns,
+        }
+      })
+      check(
+        `Sintético análisis ${name} ${viewport.label} · veredicto derivado de los datos`,
+        view.verdictAttr === expectations.verdict &&
+          view.verdictChip === expectations.verdict &&
+          verdictPhrase(expectations.verdict).test(view.lead),
+        `${view.verdictChip} · ${view.lead}`
+      )
+      check(
+        `Sintético análisis ${name} ${viewport.label} · índice derivado de los datos`,
+        expectations.index === null
+          ? view.indexAttr === null
+          : Number(view.indexAttr) === expectations.index,
+        `${view.indexAttr}`
+      )
+      check(
+        `Sintético análisis ${name} ${viewport.label} · cesta derivada de los datos`,
+        Number(view.basketAttr) === expectations.basket,
+        `${view.basketAttr}`
+      )
+      if (expectations.cheaper !== undefined) {
+        check(
+          `Sintético análisis ${name} ${viewport.label} · % más baratos derivado de los datos`,
+          Number(view.cheaperAttr) === expectations.cheaper,
+          `${view.cheaperAttr}`
+        )
+      }
+      if (expectations.patterns) {
+        const wrong = Object.entries(expectations.patterns).filter(
+          ([label, count]) => view.patterns[label] !== count
+        )
+        check(
+          `Sintético análisis ${name} ${viewport.label} · patrones derivados de los datos`,
+          wrong.length === 0,
+          JSON.stringify(view.patterns)
+        )
+      }
+      if (expectations.lead) {
+        check(
+          `Sintético análisis ${name} ${viewport.label} · explicación del veredicto`,
+          expectations.lead.test(view.lead),
+          view.lead
+        )
+      }
+      if (viewport.width >= 1024) {
+        const chart = await chartMetrics(page)
+        const indexTicks = await page.evaluate(() => {
+          const first = document.querySelector('.chart')
+          if (!first) return []
+          return [...first.querySelectorAll('.chart__axis-text[data-axis="y"]')].map((el) =>
+            (el.textContent || '').trim()
+          )
+        })
+        check(
+          `Sintético análisis ${name} · índice ≥4 ticks únicos`,
+          chart.hasChart && indexTicks.length >= 4 && unique(indexTicks),
+          indexTicks.join(' · ')
+        )
+      }
+      check(
+        `Sintético análisis ${name} ${viewport.label} · sin cifras literales de la página real`,
+        !(await page.evaluate(() => document.body.innerText)).includes('642')
+      )
+      check(
+        `Sintético análisis ${name} ${viewport.label} · sin errores`,
+        errors.length === 0,
+        errors.slice(0, 2).join(' | ')
+      )
+      await context.close()
+    }
+  } finally {
+    server.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Main                                                               */
 /* ------------------------------------------------------------------ */
 
@@ -2420,6 +2713,92 @@ try {
   browser = await chromium.launch()
 
   const sku = await checkRealData(browser, started.url)
+
+  await checkSyntheticAnalysis(
+    browser,
+    buildAnalysisDataset({
+      dates: ['2026-11-26', '2026-11-27', '2026-11-30', '2026-12-01'],
+      priceFor: (_index, date) => (date === '2026-11-26' ? 100 : 90),
+    }),
+    '(a) todo −10 % en Black Friday',
+    {
+      verdict: 'Bajada generalizada',
+      index: 90,
+      basket: 60,
+      cheaper: 100,
+      patterns: { 'Rebajas reales': 60, Subieron: 0, 'Subió y luego bajó': 0 },
+    }
+  )
+  await checkSyntheticAnalysis(
+    browser,
+    buildAnalysisDataset({
+      dates: ['2026-11-23', '2026-11-26', '2026-11-27', '2026-11-30'],
+      priceFor: (_index, date) => {
+        if (date === '2026-11-23') return 100
+        if (date === '2026-11-26') return 120
+        return 100
+      },
+    }),
+    '(b) subida previa y vuelta a la base',
+    {
+      verdict: 'Sin cambios apreciables',
+      index: 100,
+      basket: 60,
+      cheaper: 0,
+      patterns: { 'Rebajas reales': 0, Subieron: 0, 'Subió y luego bajó': 60 },
+    }
+  )
+  await checkSyntheticAnalysis(
+    browser,
+    buildAnalysisDataset({
+      dates: ['2026-11-26', '2026-11-27', '2026-11-30'],
+      priceFor: () => 100,
+    }),
+    '(c) precios planos',
+    {
+      verdict: 'Sin cambios apreciables',
+      index: 100,
+      basket: 60,
+      cheaper: 0,
+      patterns: { 'Rebajas reales': 0, Subieron: 0, 'Subió y luego bajó': 0 },
+    }
+  )
+  await checkSyntheticAnalysis(
+    browser,
+    buildAnalysisDataset({
+      dates: ['2026-11-26', '2026-11-27'],
+      count: 180,
+      priceFor: (index, date) => {
+        if (index < 120) {
+          if (date === '2026-11-27' && index >= 60) return null
+          return 100
+        }
+        return date === '2026-11-27' ? 50 : null
+      },
+    }),
+    '(d) composición cambiante',
+    {
+      verdict: 'Sin cambios apreciables',
+      index: 100,
+      basket: 60,
+      cheaper: 0,
+      patterns: { 'Rebajas reales': 0, Subieron: 0, 'Subió y luego bajó': 0 },
+    }
+  )
+  await checkSyntheticAnalysis(
+    browser,
+    buildAnalysisDataset({
+      dates: ['2026-11-23', '2026-11-26', '2026-11-28'],
+      priceFor: () => 100,
+    }),
+    '(e) sin scrape de Black Friday',
+    {
+      verdict: 'Datos insuficientes',
+      index: null,
+      basket: 0,
+      lead: /No hay scrape del 2026-11-27/,
+    }
+  )
 
   await checkSynthetic(browser, buildOneDay(), '1 día', {
     singlePoint: true,

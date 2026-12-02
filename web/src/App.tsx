@@ -3,6 +3,7 @@ import Home from './pages/Home'
 import Catalog from './pages/Catalog'
 import Product from './pages/Product'
 import Favorites from './pages/Favorites'
+import BlackFriday from './pages/BlackFriday'
 import SiteHeader from './components/SiteHeader'
 import TabBar from './components/TabBar'
 import SiteFooter from './components/SiteFooter'
@@ -26,6 +27,7 @@ import {
   type SortKey,
 } from './lib/data'
 import { catalogHref, parseRoute, productHref, type Route } from './lib/router'
+import { loadAnalysis, type Analysis } from './lib/analysis'
 import {
   destroySmoothScroll,
   getLenis,
@@ -87,7 +89,13 @@ export default function App() {
   const [favoriteMeta, setFavoriteMeta] = useState<Record<string, FavoriteSaved>>(() =>
     loadFavoriteMeta()
   )
-  const [originView, setOriginView] = useState<'home' | 'catalog' | 'favorites'>('catalog')
+  const [originView, setOriginView] = useState<'home' | 'catalog' | 'favorites' | 'analysis'>(
+    'catalog'
+  )
+  const [analysis, setAnalysis] = useState<Analysis | null>(null)
+  const [analysisLoading, setAnalysisLoading] = useState(true)
+  const [analysisError, setAnalysisError] = useState<string | null>(null)
+  const [analysisAttempt, setAnalysisAttempt] = useState(0)
 
   const mainRef = useRef<HTMLElement>(null)
   const originRef = useRef<{ hash: string; y: number } | null>(null)
@@ -143,6 +151,31 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    let cancelled = false
+    setAnalysisLoading(true)
+    setAnalysisError(null)
+    setAnalysis(null)
+    loadAnalysis()
+      .then((data) => {
+        if (!cancelled) setAnalysis(data)
+      })
+      .catch((loadError: unknown) => {
+        if (cancelled) return
+        setAnalysisError(
+          loadError instanceof Error
+            ? loadError.message
+            : 'Error desconocido al cargar el análisis'
+        )
+      })
+      .finally(() => {
+        if (!cancelled) setAnalysisLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [analysisAttempt])
+
+  useEffect(() => {
     initSmoothScroll()
     return () => destroySmoothScroll()
   }, [])
@@ -196,6 +229,7 @@ export default function App() {
       catalog: 'Catálogo',
       product: 'Ficha de producto',
       favorites: 'Favoritos',
+      'black-friday': '¿Fue real el Black Friday?',
     }
     document.title = `${titles[route.view]} · tracker/5070`
   }, [route.view])
@@ -298,9 +332,11 @@ export default function App() {
     setOriginView(
       currentHash.startsWith('#/favoritos')
         ? 'favorites'
-        : currentHash === '#/' || currentHash === ''
-          ? 'home'
-          : 'catalog'
+        : currentHash.startsWith('#/black-friday')
+          ? 'analysis'
+          : currentHash === '#/' || currentHash === ''
+            ? 'home'
+            : 'catalog'
     )
     window.location.hash = productHref(sku)
   }, [flushCatalogUrl])
@@ -349,7 +385,9 @@ export default function App() {
       ? 'Volver al resumen'
       : originView === 'favorites'
         ? 'Volver a favoritos'
-        : 'Volver al catálogo'
+        : originView === 'analysis'
+          ? 'Volver al análisis'
+          : 'Volver al catálogo'
 
   const content = useMemo(() => {
     if (loading) return <LoadingView />
@@ -420,11 +458,23 @@ export default function App() {
         />
       )
     }
+    if (route.view === 'black-friday') {
+      return (
+        <BlackFriday
+          analysis={analysis}
+          loading={analysisLoading}
+          error={analysisError}
+          onRetry={() => setAnalysisAttempt((value) => value + 1)}
+          onOpenProduct={openProduct}
+        />
+      )
+    }
     return (
       <Home
         products={products}
         meta={meta}
         history={history}
+        analysis={analysis}
         onOpenProduct={openProduct}
       />
     )
@@ -436,6 +486,9 @@ export default function App() {
     products,
     meta,
     history,
+    analysis,
+    analysisLoading,
+    analysisError,
     filters,
     sort,
     favorites,

@@ -24,6 +24,7 @@ import {
   formatSignedPrice,
 } from '../lib/format'
 import { catalogHref, HREFS, productHref } from '../lib/router'
+import { verdictSentence, type Analysis } from '../lib/analysis'
 import { MILESTONES } from '../lib/milestones'
 import { gsap, prefersReducedMotion, revealSections, scrollToTarget } from '../lib/motion'
 
@@ -31,6 +32,7 @@ interface HomeProps {
   products: Product[]
   meta: Meta
   history: HistoryMap
+  analysis: Analysis | null
   onOpenProduct: (sku: string) => void
 }
 
@@ -107,7 +109,13 @@ function MovementRow({
   )
 }
 
-export default function Home({ products, meta, history, onOpenProduct }: HomeProps) {
+export default function Home({
+  products,
+  meta,
+  history,
+  analysis,
+  onOpenProduct,
+}: HomeProps) {
   const scopeRef = useRef<HTMLDivElement>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const [tab, setTab] = useState<MovementTab>('down')
@@ -332,6 +340,31 @@ export default function Home({ products, meta, history, onOpenProduct }: HomePro
               emptyLabel="Sin scrapes todavía"
             />
           </div>
+        </section>
+
+        <section
+          className="analysis-teaser"
+          data-reveal
+          aria-labelledby="analysis-teaser-title"
+        >
+          <div className="analysis-teaser__main">
+            <span className="mono-label">Análisis</span>
+            <h2 className="analysis-teaser__title" id="analysis-teaser-title">
+              ¿Fue real el Black Friday?
+            </h2>
+            <p className="analysis-teaser__text">
+              {analysis
+                ? verdictSentence(analysis)
+                : 'Estamos calculando qué pasó con la cesta durante la campaña.'}
+            </p>
+          </div>
+          <a
+            className="btn btn--secondary analysis-teaser__cta"
+            href={HREFS.blackFriday}
+          >
+            Ver el análisis
+            <ArrowRight className="btn__arrow" size={16} strokeWidth={1.7} aria-hidden="true" />
+          </a>
         </section>
 
         <section className="section" id="movimientos" data-reveal aria-labelledby="movimientos-title">

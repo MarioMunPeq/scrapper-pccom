@@ -1,4 +1,4 @@
-import { Home, LayoutGrid, Star } from 'lucide-react'
+import { BadgePercent, Home, LayoutGrid, Star } from 'lucide-react'
 import { HREFS, navActive, type View } from '../lib/router'
 
 interface TabBarProps {
@@ -12,6 +12,12 @@ export default function TabBar({ view, favoritesCount }: TabBarProps) {
     { key: 'home' as const, label: 'Resumen', href: HREFS.home, icon: Home },
     { key: 'catalog' as const, label: 'Catálogo', href: HREFS.catalog, icon: LayoutGrid },
     { key: 'favorites' as const, label: 'Favoritos', href: HREFS.favorites, icon: Star },
+    {
+      key: 'black-friday' as const,
+      label: 'Black Friday',
+      href: HREFS.blackFriday,
+      icon: BadgePercent,
+    },
   ]
 
   return (
