@@ -630,6 +630,89 @@ function synthProduct(overrides) {
   return { ...base, ...overrides, attributes: { ...SYNTH_ATTRS, ...(overrides.attributes || {}) } }
 }
 
+/** Tres PCs para comprobar la tabla comparadora y las celdas MEJOR. */
+function buildCompareDataset(mode = 'ties') {
+  const dates = ['2026-11-20', '2026-11-21', '2026-11-22']
+  const rows =
+    mode === 'equal'
+      ? [
+          { sku: 'CMP-EQ-A', name: 'Comparable Igual A', shortName: 'Igual A', prices: [900, 1000, 1000], ram: '32 GB DDR5', ssd: '1 TB SSD', brand: 'Alfa' },
+          { sku: 'CMP-EQ-B', name: 'Comparable Igual B', shortName: 'Igual B', prices: [900, 1000, 1000], ram: '32 GB DDR5', ssd: '1 TB SSD', brand: 'Beta' },
+          { sku: 'CMP-EQ-C', name: 'Comparable Igual C', shortName: 'Igual C', prices: [900, 1000, 1000], ram: '32 GB DDR5', ssd: '1 TB SSD', brand: 'Gamma' },
+        ]
+      : [
+          { sku: 'CMP-A', name: 'Comparable Alfa 16 GB', shortName: 'Alfa 16 GB', prices: [900, 1000, 1000], ram: '16 GB DDR5', ssd: '1 TB SSD', brand: 'Alfa' },
+          { sku: 'CMP-B', name: 'Comparable Beta 32 GB', shortName: 'Beta 32 GB', prices: [900, 1000, 1000], ram: '32 GB DDR5', ssd: '1 TB SSD', brand: 'Beta' },
+          { sku: 'CMP-C', name: 'Comparable Gamma 32 GB 2 TB', shortName: 'Gamma 32 GB 2 TB', prices: [900, 1100, 1200], ram: '32 GB DDR5', ssd: '2 TB SSD', brand: 'Gamma' },
+        ]
+
+  const products = rows.map((row) => {
+    const current = row.prices[row.prices.length - 1]
+    const previous = row.prices[row.prices.length - 2]
+    const first = row.prices[0]
+    const delta = current - previous
+    return synthProduct({
+      sku: row.sku,
+      name: row.name,
+      shortName: row.shortName,
+      currentPrice: current,
+      pvpr: null,
+      discountPvpr: null,
+      prevPrice: previous,
+      prevDate: dates[dates.length - 2],
+      deltaAbs: delta,
+      deltaPct: previous ? (delta / previous) * 100 : null,
+      previousPrice: previous,
+      recentChangePct: previous ? (delta / previous) * 100 : null,
+      recentDropPct: delta < 0 ? Math.abs((delta / previous) * 100) : null,
+      minPriceHistorico: Math.min(...row.prices),
+      maxPriceHistorico: Math.max(...row.prices),
+      firstPrice: first,
+      lastPrice: current,
+      totalRegistros: row.prices.length,
+      numDiasHistorial: row.prices.length,
+      attributes: {
+        cpu: `CPU ${row.brand}`,
+        ram: row.ram,
+        ssd: row.ssd,
+        marca: row.brand,
+      },
+      firstSeen: dates[0],
+      lastSeen: dates[dates.length - 1],
+      lastUpdated: `${dates[dates.length - 1]} 08:00:41`,
+      sparkline: row.prices,
+    })
+  })
+
+  const history = Object.fromEntries(
+    products.map((product, index) => [
+      product.sku,
+      dates.map((date, dateIndex) => [date, rows[index].prices[dateIndex]]),
+    ])
+  )
+  const meta = {
+    generatedAt: `${dates[dates.length - 1]}T08:00:41Z`,
+    lastScrape: dates[dates.length - 1],
+    lastScrapeTime: '08:00:41',
+    scrapes: dates.map((date, index) => ({
+      date,
+      time: '08:00:41',
+      skus: products.length,
+      withPrice: products.length,
+      median: index === 0 ? 900 : 1000,
+      drops: 0,
+    })),
+    totals: {
+      entries: products.length,
+      active: products.length,
+      discontinued: 0,
+      withPrice: products.length,
+      withPvpr: 0,
+    },
+  }
+  return { products, history, meta, focus: products[0].sku }
+}
+
 function isoDay(offsetFromStart, start = '2026-10-28') {
   const date = new Date(`${start}T00:00:00Z`)
   date.setUTCDate(date.getUTCDate() + offsetFromStart)
@@ -1152,6 +1235,170 @@ function checkChart(label, chart, { expectFuture = null, expectGap = false } = {
   }
 }
 
+async function checkCompareRoutes(page, base, skus, width, label, errors) {
+  const expectedRows = [
+    'Precio actual',
+    'Diferencia con el más barato',
+    'Mínimo histórico',
+    'Procesador',
+    'Memoria RAM',
+    'Almacenamiento',
+    'Marca',
+    'Disponibilidad',
+    'Primera observación',
+  ]
+
+  for (const count of [2, 3, 4]) {
+    errors.length = 0
+    await go(page, `${base}#/comparar?skus=${skus.slice(0, count).join(',')}`, '.compare-head')
+    await page.waitForTimeout(350)
+    await checkCommon(page, `Comparador ${count} PCs ${label}`, width, errors)
+
+    const audit = await page.evaluate(() => {
+      const scroll = document.querySelector('.compare-scroll')
+      const headGrid = document.querySelector('.compare-grid--head')
+      const tableGrid = document.querySelector('.compare-grid--table')
+      const cards = [...document.querySelectorAll('.compare-head-card')]
+      const scrollBox = scroll ? scroll.getBoundingClientRect() : null
+      const visible = cards.map((card) => {
+        if (!scrollBox) return 0
+        const box = card.getBoundingClientRect()
+        return Math.round(
+          Math.min(box.right, scrollBox.right) - Math.max(box.left, scrollBox.left)
+        )
+      })
+      const columnCount = (el) =>
+        el
+          ? getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length
+          : 0
+      const chart = document.querySelector('.compare-chart')
+      const panel = document.querySelector('.compare-chart-panel')
+      const labelEl = document.querySelector('.compare-row-label')
+      const text = (selector) =>
+        (document.querySelector(selector)?.textContent || '').replace(/\s+/g, ' ').trim()
+      return {
+        title: document.title,
+        h1: text('.compare-head h1'),
+        lead: text('.compare-head__lead'),
+        actions: [...document.querySelectorAll('.compare-head__actions .btn')].map((el) =>
+          (el.textContent || '').replace(/\s+/g, ' ').trim()
+        ),
+        cards: cards.length,
+        headColumns: columnCount(headGrid),
+        tableColumns: columnCount(tableGrid),
+        rows: [...document.querySelectorAll('.compare-row-label')].map((el) =>
+          (el.textContent || '').replace(/\s+/g, ' ').trim()
+        ),
+        chartHeight: chart ? Math.round(chart.getBoundingClientRect().height) : 0,
+        panelPosition: panel ? getComputedStyle(panel).position : '',
+        labelPosition: labelEl ? getComputedStyle(labelEl).position : '',
+        series: document.querySelectorAll('[data-series-id]').length,
+        ticks: [...document.querySelectorAll('.chart__axis-text[data-axis="y"]')].map((el) =>
+          (el.textContent || '').trim()
+        ),
+        best: document.querySelectorAll('.compare-cell[data-best="true"]').length,
+        figmaLinks: [...document.querySelectorAll('.compare-head-card__link')].map((el) =>
+          (el.textContent || '').trim()
+        ),
+        docScroll: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        scrollWidth: scroll ? scroll.scrollWidth : 0,
+        clientWidth: scroll ? scroll.clientWidth : 0,
+        visible,
+        footnote: text('.compare-footnote'),
+      }
+    })
+
+    check(
+      `Comparador ${count} ${label} · título y cabecera`,
+      audit.title === 'Comparador · tracker/5070' &&
+        audit.h1 === 'Comparador' &&
+        audit.lead === 'Hasta 4 PCs lado a lado. Lo mejor de cada fila se marca en azul.' &&
+        audit.actions.includes('Copiar enlace') &&
+        audit.actions.includes('Añadir otro PC'),
+      `${audit.title} · ${audit.h1} · ${audit.actions.join(' | ')}`
+    )
+    check(
+      `Comparador ${count} ${label} · ${count} columnas y ${count} fichas`,
+      audit.cards === count &&
+        audit.headColumns === count + 1 &&
+        audit.tableColumns === count + 1,
+      `${audit.cards} fichas · ${audit.headColumns}/${audit.tableColumns} columnas`
+    )
+    check(
+      `Comparador ${count} ${label} · 10 filas de comparación`,
+      audit.rows.length === 10 &&
+        expectedRows.every((row) => audit.rows.includes(row)) &&
+        audit.rows.some((row) => /^Cambio desde el /.test(row)),
+      audit.rows.join(' | ')
+    )
+    check(
+      `Comparador ${count} ${label} · gráfica de ${count} series con ticks únicos`,
+      audit.series === count && audit.ticks.length >= 4 && unique(audit.ticks),
+      `${audit.series} series · ${audit.ticks.join(' · ')}`
+    )
+    check(
+      `Comparador ${count} ${label} · altura ${width < 640 ? 260 : 360}px`,
+      audit.chartHeight === (width < 640 ? 260 : 360),
+      `${audit.chartHeight}px`
+    )
+    check(
+      `Comparador ${count} ${label} · etiquetas y gráfica sticky`,
+      audit.labelPosition === 'sticky' && audit.panelPosition === 'sticky',
+      `${audit.labelPosition} / ${audit.panelPosition}`
+    )
+    check(
+      `Comparador ${count} ${label} · sin scroll horizontal de página`,
+      audit.docScroll <= audit.innerWidth + 1,
+      `${audit.docScroll} ≤ ${audit.innerWidth}`
+    )
+    check(
+      `Comparador ${count} ${label} · "Ver ficha" en cada columna`,
+      audit.figmaLinks.length === count && audit.figmaLinks.every((text) => text === 'Ver ficha'),
+      audit.figmaLinks.join(' | ')
+    )
+    check(
+      `Comparador ${count} ${label} · nota de "Mejor"`,
+      audit.footnote === '«Mejor» compara cada fila por separado; no es una puntuación global.',
+      audit.footnote
+    )
+
+    if (width < 640) {
+      const sticky = await page.evaluate(() => {
+        const scroll = document.querySelector('.compare-scroll')
+        scroll.scrollLeft = 100
+        const box = scroll.getBoundingClientRect()
+        const labelBox = document.querySelector('.compare-row-label').getBoundingClientRect()
+        const panelBox = document.querySelector('.compare-chart-panel').getBoundingClientRect()
+        return {
+          labelLeft: Math.round(labelBox.left - box.left),
+          panelLeft: Math.round(panelBox.left - box.left),
+          scrollLeft: scroll.scrollLeft,
+          maxScroll: scroll.scrollWidth - scroll.clientWidth,
+        }
+      })
+      check(
+        `Comparador ${count} ${label} · etiquetas y gráfica fijas al hacer scroll`,
+        sticky.scrollLeft >= Math.min(100, sticky.maxScroll) - 1 &&
+          sticky.labelLeft <= 1 &&
+          sticky.panelLeft <= 1,
+        JSON.stringify(sticky)
+      )
+      check(
+        `Comparador ${count} ${label} · segunda columna asoma ≥40px`,
+        audit.scrollWidth > audit.clientWidth && audit.visible[1] >= 40,
+        `${audit.visible[1]}px de la segunda columna`
+      )
+    }
+
+    check(
+      `Comparador ${count} ${label} · sin errores de consola`,
+      errors.length === 0,
+      errors.slice(0, 2).join(' | ')
+    )
+  }
+}
+
 function verdictPhrase(label) {
   if (label === 'Bajada generalizada') return /rebaja fue generalizada/
   if (label === 'Bajada moderada') return /rebaja existió, pero fue moderada/
@@ -1168,6 +1415,15 @@ async function checkRealData(browser, base) {
     (product) => !product.isDiscontinued && Array.isArray(history[product.sku]) && history[product.sku].length >= 2
   )
   const sku = withSeries ? withSeries.sku : prices[0].sku
+  const withCompareSeries = prices.filter(
+    (product) =>
+      !product.isDiscontinued &&
+      Array.isArray(history[product.sku]) &&
+      history[product.sku].length >= 2
+  )
+  const compareSkus = (withCompareSeries.length >= 4 ? withCompareSeries : prices)
+    .slice(0, 4)
+    .map((product) => product.sku)
   const significantDrops = prices.filter(
     (product) =>
       !product.isDiscontinued &&
@@ -1485,6 +1741,9 @@ async function checkRealData(browser, base) {
       `${catalogExtras.sort} (${significantDrops} bajadas significativas)`
     )
 
+    // Comparador
+    await checkCompareRoutes(page, base, compareSkus, width, viewport.name, errors)
+
     // Producto
     errors.length = 0
     await go(page, `${base}#/product/${encodeURIComponent(sku)}`, '.product-head')
@@ -1795,6 +2054,242 @@ async function checkRealData(browser, base) {
       priceState.priceChip
     )
     check('Precio · sin errores de consola', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await context.close()
+  }
+
+  // Comparador: selección y bandeja
+  section('Comparador · selección y bandeja · 1440×900')
+  {
+    const { context, page, errors } = await newPage(browser, { width: 1440, height: 900 })
+    await go(page, `${base}#/catalogo`, '.catalog-layout')
+    await page.evaluate(() => sessionStorage.clear())
+    await page.reload({ waitUntil: 'load' })
+    await page.waitForSelector('.catalog-layout')
+
+    const readTray = () =>
+      page.evaluate(() => {
+        const tray = document.querySelector('.compare-tray')
+        if (!tray) return null
+        const primary = tray.querySelector('.btn--primary')
+        const ghost = tray.querySelector('.btn--ghost')
+        return {
+          text: (tray.innerText || '').replace(/\s+/g, ' ').trim(),
+          count: (tray.querySelector('.compare-tray__count')?.textContent || '').trim(),
+          chips: [...tray.querySelectorAll('.compare-tray__chip-name')].map((el) =>
+            (el.textContent || '').trim()
+          ),
+          aria: tray.getAttribute('aria-label'),
+          live: (tray.querySelector('[aria-live="polite"]')?.textContent || '').trim(),
+          primaryDisabled: Boolean(primary && primary.disabled),
+          ghost: Boolean(ghost),
+        }
+      })
+
+    const buttons = page.locator('.card__compare')
+    await buttons.nth(0).click()
+    await page.waitForTimeout(150)
+    const one = await readTray()
+    check(
+      'Bandeja · 1 seleccionado y Comparar desactivado',
+      one !== null &&
+        one.count === '1 / 4' &&
+        one.chips.length === 1 &&
+        one.primaryDisabled &&
+        one.aria === 'Comparación' &&
+        /1 PC seleccionado/.test(one.live),
+      one ? JSON.stringify(one) : 'sin bandeja'
+    )
+
+    await buttons.nth(1).click()
+    await page.waitForTimeout(150)
+    const two = await readTray()
+    check(
+      'Bandeja · 2 / 4, dos chips y Comparar activo',
+      two !== null &&
+        two.count === '2 / 4' &&
+        two.chips.length === 2 &&
+        !two.primaryDisabled &&
+        two.ghost,
+      two ? JSON.stringify(two) : 'sin bandeja'
+    )
+    check(
+      'Bandeja · nombres de chip ≤22 caracteres',
+      two !== null && two.chips.every((name) => name.length <= 22),
+      two ? two.chips.join(' | ') : 'sin bandeja'
+    )
+
+    await buttons.nth(2).click()
+    await page.waitForTimeout(120)
+    const three = await readTray()
+    check(
+      'Bandeja · 3 / 4',
+      three !== null && three.count === '3 / 4' && three.chips.length === 3,
+      three ? three.count : 'sin bandeja'
+    )
+
+    await buttons.nth(3).click()
+    await page.waitForTimeout(120)
+    const four = await readTray()
+    const disabledState = await page.evaluate(() => {
+      const all = [...document.querySelectorAll('.card__compare')]
+      const pressed = all.filter((el) => el.getAttribute('aria-pressed') === 'true')
+      const disabled = all.filter((el) => el.disabled)
+      return {
+        total: all.length,
+        pressed: pressed.length,
+        disabled: disabled.length,
+        titles: [...new Set(disabled.map((el) => el.getAttribute('title')))],
+      }
+    })
+    check(
+      'Bandeja · 4 / 4 y resto de botones desactivados',
+      four !== null &&
+        four.count === '4 / 4' &&
+        four.chips.length === 4 &&
+        disabledState.pressed === 4 &&
+        disabledState.disabled === disabledState.total - 4 &&
+        disabledState.titles.length === 1 &&
+        disabledState.titles[0] === 'Máximo 4 PCs',
+      JSON.stringify({ four: four?.count, ...disabledState })
+    )
+
+    await page.locator('.site-nav__link').filter({ hasText: 'Favoritos' }).click()
+    await page.waitForSelector('.favorites-head')
+    await page.waitForTimeout(150)
+    const afterNav = await readTray()
+    check(
+      'Bandeja · la selección sobrevive al cambiar de página',
+      afterNav !== null && afterNav.count === '4 / 4',
+      afterNav ? afterNav.count : 'sin bandeja'
+    )
+
+    await page.reload({ waitUntil: 'load' })
+    await page.waitForSelector('.favorites-head')
+    await page.waitForTimeout(150)
+    const afterReload = await readTray()
+    check(
+      'Bandeja · la selección sobrevive a recargar',
+      afterReload !== null && afterReload.count === '4 / 4',
+      afterReload ? afterReload.count : 'sin bandeja'
+    )
+
+    await page.locator('.compare-tray .btn--primary').click()
+    await page.waitForSelector('.compare-head')
+    check(
+      'Bandeja · Comparar abre las 4 columnas',
+      (await page.locator('.compare-head-card').count()) === 4
+    )
+
+    await go(page, `${base}#/catalogo`, '.catalog-layout')
+    await page.locator('.compare-tray .btn--ghost').click()
+    await page.waitForTimeout(150)
+    check(
+      'Bandeja · Vaciar quita la bandeja',
+      (await page.locator('.compare-tray').count()) === 0
+    )
+
+    const clearButtons = page.locator('.card__compare')
+    await clearButtons.nth(0).click()
+    await clearButtons.nth(1).click()
+    await page.waitForTimeout(400)
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await page.waitForTimeout(350)
+    const gap = await page.evaluate(() => {
+      const footer = document.querySelector('.site-footer')
+      const tray = document.querySelector('.compare-tray')
+      if (!footer || !tray) return null
+      const f = footer.getBoundingClientRect()
+      const t = tray.getBoundingClientRect()
+      return {
+        footerBottom: Math.round(f.bottom * 10) / 10,
+        trayTop: Math.round(t.top * 10) / 10,
+        gap: Math.round((t.top - f.bottom) * 10) / 10,
+      }
+    })
+    check(
+      'Bandeja · no tapa el pie al llegar al final',
+      gap !== null && gap.gap >= 7.5,
+      gap ? JSON.stringify(gap) : 'sin footer o bandeja'
+    )
+    check(
+      'Bandeja · sin errores de consola',
+      errors.length === 0,
+      errors.slice(0, 2).join(' | ')
+    )
+    await context.close()
+  }
+
+  // Comparador: bandeja móvil
+  section('Comparador · bandeja móvil · 390×844')
+  {
+    const { context, page, errors } = await newPage(browser, { width: 390, height: 844 })
+    await go(page, `${base}#/catalogo`, '.catalog-layout')
+    await page.evaluate(() => sessionStorage.clear())
+    await page.reload({ waitUntil: 'load' })
+    await page.waitForSelector('.catalog-layout')
+    const buttons = page.locator('.card__compare')
+    await buttons.nth(0).click()
+    await buttons.nth(1).click()
+    await page.waitForTimeout(400)
+    const tray = await page.evaluate(() => {
+      const el = document.querySelector('.compare-tray')
+      const tab = document.querySelector('.tab-bar')
+      if (!el || !tab) return null
+      const box = el.getBoundingClientRect()
+      const tabBox = tab.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      const chips = document.querySelector('.compare-tray__chips')
+      return {
+        height: Math.round(box.height),
+        radius: Number.parseFloat(style.borderRadius),
+        left: Math.round(box.left),
+        right: Math.round(window.innerWidth - box.right),
+        count: (document.querySelector('.compare-tray__count--mobile')?.textContent || '').trim(),
+        chipsDisplay: chips ? getComputedStyle(chips).display : '',
+        tabGap: Math.round((tabBox.top - box.bottom) * 10) / 10,
+      }
+    })
+    check(
+      'Bandeja móvil · 56px, radio 16, 12px a cada lado y sin chips',
+      tray !== null &&
+        tray.height === 56 &&
+        Math.abs(tray.radius - 16) <= 0.5 &&
+        tray.left === 12 &&
+        tray.right === 12 &&
+        tray.chipsDisplay === 'none' &&
+        tray.count === '2 seleccionados',
+      tray ? JSON.stringify(tray) : 'sin bandeja'
+    )
+    check(
+      'Bandeja móvil · no tapa la tab bar',
+      tray !== null && tray.tabGap >= 10,
+      tray ? `${tray.tabGap}px` : 'sin bandeja'
+    )
+
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await page.waitForTimeout(350)
+    const gap = await page.evaluate(() => {
+      const footer = document.querySelector('.site-footer')
+      const el = document.querySelector('.compare-tray')
+      if (!footer || !el) return null
+      const f = footer.getBoundingClientRect()
+      const t = el.getBoundingClientRect()
+      return {
+        footerBottom: Math.round(f.bottom * 10) / 10,
+        trayTop: Math.round(t.top * 10) / 10,
+        gap: Math.round((t.top - f.bottom) * 10) / 10,
+      }
+    })
+    check(
+      'Bandeja móvil · no tapa el pie al llegar al final',
+      gap !== null && gap.gap >= 7.5,
+      gap ? JSON.stringify(gap) : 'sin footer o bandeja'
+    )
+    check(
+      'Bandeja móvil · sin errores de consola',
+      errors.length === 0,
+      errors.slice(0, 2).join(' | ')
+    )
     await context.close()
   }
 
@@ -2382,6 +2877,73 @@ async function checkRealData(browser, base) {
     await context.close()
   }
 
+  // Comparador: SKUs desconocidos y estado vacío
+  section('Comparador · SKUs desconocidos')
+  for (const width of [1440, 390]) {
+    const { context, page, errors } = await newPage(browser, {
+      width,
+      height: width === 390 ? 844 : 900,
+    })
+    const label = width === 390 ? '390×844' : '1440×900'
+    await go(
+      page,
+      `${base}#/comparar?skus=${compareSkus[0]},NO-EXISTE,${compareSkus[1]}`,
+      '.compare-head'
+    )
+    await page.waitForTimeout(250)
+    const partial = await page.evaluate(() => ({
+      cards: document.querySelectorAll('.compare-head-card').length,
+      note: (document.querySelector('.compare-note')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      empty: Boolean(document.querySelector('.compare-empty')),
+    }))
+    check(
+      `Comparador SKUs desconocidos ${label} · compara los válidos y avisa`,
+      partial.cards === 2 &&
+        !partial.empty &&
+        partial.note === 'Algún PC ya no está en el catálogo',
+      JSON.stringify(partial)
+    )
+
+    await go(page, `${base}#/comparar?skus=NO-EXISTE,OTRO-TAMPOCO`, '.compare-empty')
+    const empty = await page.evaluate(() => {
+      const box = document.querySelector('.compare-empty')
+      return {
+        heading: (box?.querySelector('h3')?.textContent || '').trim(),
+        text: (box?.querySelector('p')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        link: (box?.querySelector('a')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        note: (document.querySelector('.compare-note')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        icon: Boolean(box?.querySelector('svg')),
+        minHeight: box ? Math.round(box.getBoundingClientRect().height) : 0,
+      }
+    })
+    check(
+      `Comparador SKUs desconocidos ${label} · menos de 2 válidos muestra el estado vacío`,
+      empty.heading === 'Elige al menos 2 PCs' &&
+        empty.text === 'Pulsa el botón de comparar en las tarjetas del catálogo.' &&
+        empty.link === 'Ir al catálogo' &&
+        empty.icon &&
+        empty.note === 'Algún PC ya no está en el catálogo' &&
+        empty.minHeight >= (width === 390 ? 844 : 900) * 0.5 - 2,
+      JSON.stringify(empty)
+    )
+
+    await go(page, `${base}#/comparar`, '.compare-empty')
+    const bare = await page.evaluate(
+      () => (document.querySelector('.compare-empty h3')?.textContent || '').trim()
+    )
+    check(
+      `Comparador SKUs desconocidos ${label} · sin skus muestra el estado vacío`,
+      bare === 'Elige al menos 2 PCs',
+      bare
+    )
+    check(
+      `Comparador SKUs desconocidos ${label} · sin errores de consola`,
+      errors.length === 0,
+      errors.slice(0, 2).join(' | ')
+    )
+    await context.close()
+  }
+
   return sku
 }
 
@@ -2414,8 +2976,11 @@ async function checkSynthetic(browser, dataset, name, expectations) {
           const box = el.getBoundingClientRect()
           return { text: (el.textContent || '').trim(), height: Math.round(box.height) }
         })
+        const today = new Date().toISOString().slice(0, 10)
         const days = Math.round(
-          (Date.now() - Date.parse(`${dataset.meta.lastScrape}T00:00:00Z`)) / 86_400_000
+          (Date.parse(`${today}T00:00:00Z`) -
+            Date.parse(`${dataset.meta.lastScrape}T00:00:00Z`)) /
+            86_400_000
         )
         check(
           `Sintético ${name} · franja de datos obsoletos`,
@@ -2565,6 +3130,95 @@ async function checkSynthetic(browser, dataset, name, expectations) {
       )
       await detail.context.close()
     }
+  } finally {
+    server.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Comprobaciones sintéticas del comparador                           */
+/* ------------------------------------------------------------------ */
+
+async function checkCompareSynthetic(browser, dataset, name, expectedBest) {
+  section(`Sintético comparador · ${name}`)
+  const dir = await buildSyntheticSite(dataset)
+  const { server, port } = await serveStatic(dir)
+  const base = `http://127.0.0.1:${port}${BASE_PATH}`
+  try {
+    const { context, page, errors } = await newPage(browser, { width: 1440, height: 900 })
+    const skus = dataset.products.map((product) => product.sku)
+    await go(page, `${base}#/comparar?skus=${skus.join(',')}`, '.compare-head')
+    await page.waitForTimeout(400)
+    const audit = await page.evaluate(() => ({
+      cards: document.querySelectorAll('.compare-head-card').length,
+      best: [...document.querySelectorAll('.compare-cell[data-best="true"]')]
+        .map((el) => `${el.getAttribute('data-row')}:${el.getAttribute('data-sku')}`)
+        .sort(),
+      ticks: [...document.querySelectorAll('.chart__axis-text[data-axis="y"]')].map((el) =>
+        (el.textContent || '').trim()
+      ),
+      series: document.querySelectorAll('[data-series-id]').length,
+      labels: [...document.querySelectorAll('.compare-chart__end-label')].map((el) =>
+        (el.textContent || '').trim()
+      ),
+    }))
+    check(`Sintético comparador ${name} · 3 columnas`, audit.cards === 3, `${audit.cards}`)
+    check(
+      `Sintético comparador ${name} · celdas MEJOR exactas`,
+      JSON.stringify(audit.best) === JSON.stringify([...expectedBest].sort()),
+      `obtenidas ${audit.best.join(' | ') || 'ninguna'}`
+    )
+    check(
+      `Sintético comparador ${name} · ticks Y únicos`,
+      audit.ticks.length >= 4 && unique(audit.ticks),
+      audit.ticks.join(' · ')
+    )
+    check(
+      `Sintético comparador ${name} · 3 series con etiqueta final`,
+      audit.series === 3 && audit.labels.length === 3,
+      `${audit.series} series · ${audit.labels.join(' | ')}`
+    )
+
+    await page.locator('.compare-chart-panel .segmented__option').filter({ hasText: 'Base 100' }).click()
+    await page.waitForTimeout(350)
+    const baseAudit = await page.evaluate(() => ({
+      firstValues: [...document.querySelectorAll('[data-series-id]')].map((group) => {
+        const path = group.querySelector('.compare-chart__line')
+        return path ? path.getAttribute('data-first-value') : null
+      }),
+      refs: [...document.querySelectorAll('.chart__ref-label')].map((el) =>
+        (el.textContent || '').trim()
+      ),
+      note: (document.querySelector('.compare-chart-panel__note')?.textContent || '')
+        .replace(/\s+/g, ' ')
+        .trim(),
+      ticks: [...document.querySelectorAll('.chart__axis-text[data-axis="y"]')].map((el) =>
+        (el.textContent || '').trim()
+      ),
+    }))
+    check(
+      `Sintético comparador ${name} · Base 100 empieza en 100`,
+      baseAudit.firstValues.length === 3 &&
+        baseAudit.firstValues.every((value) => Number(value) === 100),
+      baseAudit.firstValues.join(' | ')
+    )
+    check(
+      `Sintético comparador ${name} · referencia 100 y fecha base`,
+      baseAudit.refs.includes('Base 100') && /desde el 20 nov/.test(baseAudit.note),
+      `${baseAudit.refs.join(' | ')} · ${baseAudit.note}`
+    )
+    check(
+      `Sintético comparador ${name} · ticks de Base 100 únicos`,
+      baseAudit.ticks.length >= 4 && unique(baseAudit.ticks),
+      baseAudit.ticks.join(' · ')
+    )
+    check(
+      `Sintético comparador ${name} · sin errores de consola`,
+      errors.length === 0,
+      errors.slice(0, 2).join(' | ')
+    )
+    await context.close()
   } finally {
     server.close()
     fs.rmSync(dir, { recursive: true, force: true })
@@ -2822,6 +3476,27 @@ try {
     stale: true,
     chart: { expectFuture: false, expectGap: false },
   })
+
+  await checkCompareSynthetic(
+    browser,
+    buildCompareDataset('ties'),
+    '3 PCs con empates',
+    [
+      'precio:CMP-A',
+      'precio:CMP-B',
+      'minimo:CMP-A',
+      'minimo:CMP-B',
+      'ram:CMP-B',
+      'ram:CMP-C',
+      'ssd:CMP-C',
+    ]
+  )
+  await checkCompareSynthetic(
+    browser,
+    buildCompareDataset('equal'),
+    '3 PCs idénticos',
+    []
+  )
 
   console.log(`\nSKU real usado en las fichas: ${sku}`)
 } catch (error) {

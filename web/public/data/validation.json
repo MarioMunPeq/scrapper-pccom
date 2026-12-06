@@ -1,6 +1,6 @@
 {
   "status": "ok",
-  "checkedAt": "2026-12-02T10:27:07.376Z",
+  "checkedAt": "2026-12-06T20:03:15.315Z",
   "scrapes": [
     {
       "date": "2026-11-23",
@@ -36,5 +36,7 @@
     }
   ],
   "errors": [],
-  "warnings": []
+  "warnings": [
+    "Último scrape ≤ 3 días · hace 4 días (2026-12-02)"
+  ]
 }

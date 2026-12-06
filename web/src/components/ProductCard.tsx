@@ -1,4 +1,4 @@
-import { ArrowUpRight, Star } from 'lucide-react'
+import { ArrowLeftRight, ArrowUpRight, Star } from 'lucide-react'
 import Sparkline from './Sparkline'
 import Price from './Price'
 import ChipDelta from './ChipDelta'
@@ -16,6 +16,7 @@ import {
   type Product,
 } from '../lib/data'
 import { productHref } from '../lib/router'
+import { useCompare } from '../lib/compare'
 
 interface ProductCardProps {
   product: Product
@@ -32,6 +33,9 @@ export default function ProductCard({
   onToggleFavorite,
   onOpen,
 }: ProductCardProps) {
+  const { isSelected, isFull, toggle: toggleCompare } = useCompare()
+  const inCompare = isSelected(product.sku)
+  const compareDisabled = isFull && !inCompare
   const atMin = isAtHistoricalMin(product)
   const specs = [
     product.attributes.cpu.replace(/^(AMD|Intel)\s+/i, ''),
@@ -84,6 +88,23 @@ export default function ProductCard({
               )}
             </div>
           )}
+          <button
+            type="button"
+            className={`card__compare${inCompare ? ' is-on' : ''}`}
+            aria-pressed={inCompare}
+            aria-label={`${inCompare ? 'Quitar' : 'Añadir'} ${product.name} a la comparación`}
+            title={compareDisabled ? 'Máximo 4 PCs' : undefined}
+            disabled={compareDisabled}
+            onClick={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              toggleCompare(product.sku)
+            }}
+          >
+            <span className="card__compare-glyph">
+              <ArrowLeftRight size={16} strokeWidth={1.6} aria-hidden="true" />
+            </span>
+          </button>
           <button
             type="button"
             className={`card__fav${isFavorite ? ' is-on' : ''}`}

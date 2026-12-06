@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
+import { CompareProvider } from './lib/compare'
 
 import '@fontsource/instrument-serif/400.css'
 import '@fontsource/instrument-serif/400-italic.css'
@@ -72,7 +73,9 @@ faviconLink.href = faviconHref
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary>
-      <App />
+      <CompareProvider>
+        <App />
+      </CompareProvider>
     </ErrorBoundary>
   </React.StrictMode>
 )

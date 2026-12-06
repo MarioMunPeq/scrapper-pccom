@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowUpRight, Info, Star } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, ArrowUpRight, Info, Star } from 'lucide-react'
 import PriceChart from '../components/PriceChart'
 import ChipDelta from '../components/ChipDelta'
 import Price from '../components/Price'
@@ -22,6 +22,7 @@ import {
   plural,
 } from '../lib/format'
 import { catalogHref, HREFS } from '../lib/router'
+import { useCompare } from '../lib/compare'
 import { MILESTONES } from '../lib/milestones'
 
 interface ProductProps {
@@ -63,6 +64,9 @@ export default function Product({
 }: ProductProps) {
   const [showPvpr, setShowPvpr] = useState(false)
   const [showAllHistory, setShowAllHistory] = useState(false)
+  const { isSelected, isFull, toggle: toggleCompare } = useCompare()
+  const inCompare = product ? isSelected(product.sku) : false
+  const compareDisabled = Boolean(product) && isFull && !inCompare
   const [isMobileHistory, setIsMobileHistory] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches
   )
@@ -260,6 +264,18 @@ export default function Product({
                   aria-hidden="true"
                 />
                 {isFavorite ? 'En favoritos' : 'Guardar'}
+              </button>
+              <button
+                type="button"
+                className={`btn btn--secondary btn--md${inCompare ? ' is-on' : ''}`}
+                aria-pressed={inCompare}
+                aria-label={`${inCompare ? 'Quitar' : 'Añadir'} ${product.name} a la comparación`}
+                title={compareDisabled ? 'Máximo 4 PCs' : undefined}
+                disabled={compareDisabled}
+                onClick={() => toggleCompare(product.sku)}
+              >
+                <ArrowLeftRight size={16} strokeWidth={1.6} aria-hidden="true" />
+                Comparar
               </button>
               {product.url && (
                 <a

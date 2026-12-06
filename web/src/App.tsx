@@ -4,7 +4,9 @@ import Catalog from './pages/Catalog'
 import Product from './pages/Product'
 import Favorites from './pages/Favorites'
 import BlackFriday from './pages/BlackFriday'
+import Compare from './pages/Compare'
 import SiteHeader from './components/SiteHeader'
+import CompareTray from './components/CompareTray'
 import TabBar from './components/TabBar'
 import SiteFooter from './components/SiteFooter'
 import StaleStrip from './components/StaleStrip'
@@ -27,6 +29,7 @@ import {
   type SortKey,
 } from './lib/data'
 import { catalogHref, parseRoute, productHref, type Route } from './lib/router'
+import { useCompare } from './lib/compare'
 import { loadAnalysis, type Analysis } from './lib/analysis'
 import {
   destroySmoothScroll,
@@ -89,9 +92,9 @@ export default function App() {
   const [favoriteMeta, setFavoriteMeta] = useState<Record<string, FavoriteSaved>>(() =>
     loadFavoriteMeta()
   )
-  const [originView, setOriginView] = useState<'home' | 'catalog' | 'favorites' | 'analysis'>(
-    'catalog'
-  )
+  const [originView, setOriginView] = useState<
+    'home' | 'catalog' | 'favorites' | 'analysis' | 'compare'
+  >('catalog')
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
   const [analysisLoading, setAnalysisLoading] = useState(true)
   const [analysisError, setAnalysisError] = useState<string | null>(null)
@@ -101,6 +104,8 @@ export default function App() {
   const originRef = useRef<{ hash: string; y: number } | null>(null)
   const pendingRestore = useRef<{ hash: string; y: number } | null>(null)
   const previousRoute = useRef<Route>(route)
+  const lastCatalogHash = useRef<string>('#/catalogo')
+  const { selected: compareSelected } = useCompare()
   const routeKey = `${route.view}-${route.sku ?? ''}`
   const datasetRef = useRef<Dataset | null>(null)
   const filtersRef = useRef(filters)
@@ -230,9 +235,14 @@ export default function App() {
       product: 'Ficha de producto',
       favorites: 'Favoritos',
       'black-friday': '¿Fue real el Black Friday?',
+      compare: 'Comparador',
     }
     document.title = `${titles[route.view]} · tracker/5070`
   }, [route.view])
+
+  useEffect(() => {
+    if (route.view === 'catalog') lastCatalogHash.current = window.location.hash || '#/catalogo'
+  }, [route.view, route.hash])
 
   useEffect(() => {
     const node = mainRef.current
@@ -334,9 +344,11 @@ export default function App() {
         ? 'favorites'
         : currentHash.startsWith('#/black-friday')
           ? 'analysis'
-          : currentHash === '#/' || currentHash === ''
-            ? 'home'
-            : 'catalog'
+          : currentHash.startsWith('#/comparar')
+            ? 'compare'
+            : currentHash === '#/' || currentHash === ''
+              ? 'home'
+              : 'catalog'
     )
     window.location.hash = productHref(sku)
   }, [flushCatalogUrl])
@@ -387,7 +399,9 @@ export default function App() {
         ? 'Volver a favoritos'
         : originView === 'analysis'
           ? 'Volver al análisis'
-          : 'Volver al catálogo'
+          : originView === 'compare'
+            ? 'Volver al comparador'
+            : 'Volver al catálogo'
 
   const content = useMemo(() => {
     if (loading) return <LoadingView />
@@ -469,6 +483,17 @@ export default function App() {
         />
       )
     }
+    if (route.view === 'compare') {
+      return (
+        <Compare
+          skus={route.compareSkus ?? []}
+          products={products}
+          history={history}
+          catalogBackHref={lastCatalogHash.current}
+          onOpenProduct={openProduct}
+        />
+      )
+    }
     return (
       <Home
         products={products}
@@ -483,6 +508,7 @@ export default function App() {
     error,
     route.view,
     route.sku,
+    route.compareSkus,
     products,
     meta,
     history,
@@ -506,8 +532,11 @@ export default function App() {
     flushCatalogUrl,
   ])
 
+  const trayVisible =
+    route.view !== 'compare' && compareSelected.length > 0 && !loading && !error
+
   return (
-    <div className="app">
+    <div className={`app${trayVisible ? ' app--with-compare-tray' : ''}`}>
       <a className="skip-link" href="#main">
         Saltar al contenido
       </a>
@@ -517,10 +546,19 @@ export default function App() {
         updatedLabel={meta.lastScrape ? formatDayMonth(meta.lastScrape) : null}
       />
       <StaleStrip lastScrape={meta.lastScrape} />
-      <main id="main" ref={mainRef} data-route={route.view}>
+      <main
+        id="main"
+        ref={mainRef}
+        data-route={route.view}
+        className={trayVisible ? 'main--with-compare-tray' : undefined}
+      >
         {content}
       </main>
       <SiteFooter lastUpdated={lastUpdated} validation={dataset?.validation ?? null} />
+      <CompareTray
+        products={products}
+        hidden={route.view === 'compare' || loading || Boolean(error)}
+      />
       <TabBar view={route.view} favoritesCount={favorites.size} />
     </div>
   )

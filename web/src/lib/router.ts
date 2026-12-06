@@ -1,4 +1,4 @@
-export type View = 'home' | 'catalog' | 'product' | 'favorites' | 'black-friday'
+export type View = 'home' | 'catalog' | 'product' | 'favorites' | 'black-friday' | 'compare'
 
 export interface CatalogParams {
   q?: string
@@ -22,6 +22,7 @@ export interface Route {
   view: View
   sku: string | null
   catalog: CatalogParams | null
+  compareSkus: string[] | null
   hash: string
 }
 
@@ -118,22 +119,32 @@ export function parseRoute(hash: string): Route {
     } else {
       sku = query.get('sku')
     }
-    return { view: 'product', sku, catalog: null, hash }
+    return { view: 'product', sku, catalog: null, compareSkus: null, hash }
   }
 
   if (pathPart === '/catalogo' || pathPart === '/listado' || pathPart.startsWith('/catalogo/')) {
-    return { view: 'catalog', sku: null, catalog: catalogParams(query), hash }
+    return { view: 'catalog', sku: null, catalog: catalogParams(query), compareSkus: null, hash }
   }
 
   if (pathPart === '/favoritos' || pathPart.startsWith('/favoritos')) {
-    return { view: 'favorites', sku: null, catalog: null, hash }
+    return { view: 'favorites', sku: null, catalog: null, compareSkus: null, hash }
   }
 
   if (pathPart === '/black-friday' || pathPart.startsWith('/black-friday')) {
-    return { view: 'black-friday', sku: null, catalog: null, hash }
+    return { view: 'black-friday', sku: null, catalog: null, compareSkus: null, hash }
   }
 
-  return { view: 'home', sku: null, catalog: null, hash }
+  if (pathPart === '/comparar' || pathPart.startsWith('/comparar')) {
+    return {
+      view: 'compare',
+      sku: null,
+      catalog: null,
+      compareSkus: listParam(query, 'skus') ?? null,
+      hash,
+    }
+  }
+
+  return { view: 'home', sku: null, catalog: null, compareSkus: null, hash }
 }
 
 export function productHref(sku: string): string {
@@ -145,6 +156,15 @@ export const HREFS = {
   catalog: '#/catalogo',
   favorites: '#/favoritos',
   blackFriday: '#/black-friday',
+  compare: '#/comparar',
+}
+
+export function compareHref(skus: string[]): string {
+  const unique = [...new Set(skus.filter(Boolean))].slice(0, 4)
+  if (!unique.length) return HREFS.compare
+  const query = new URLSearchParams()
+  query.set('skus', unique.join(','))
+  return `${HREFS.compare}?${query.toString()}`
 }
 
 export function catalogHref(params?: CatalogParams): string {
