@@ -405,6 +405,11 @@ export default function FilterPanel({
         </div>
         {openGroups.shortcuts && (
           <div className="filter-group__body">
+            <p className="filter-note">
+              Filtros rápidos que quedan guardados en la URL y puedes compartir: pvpr (bajo el
+              PVPR), minhist (mínimo histórico), drop (bajada reciente), fav (favoritos) y disc
+              (con descatalogados).
+            </p>
             {switchRows.map((row) => {
               const checked = Boolean(filters[row.key])
               return (

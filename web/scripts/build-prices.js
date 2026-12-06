@@ -14,6 +14,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { habitualStats } from './habitual.mjs'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..', '..')
@@ -179,40 +180,113 @@ function formatStorage(size, unit, type) {
   return `${size}${u} ${t}`
 }
 
-const BRAND_RULES = [
-  [/neo\s*-?\s*pc/i, 'NeoPC'],
-  [/\bpc\s*com\b/i, 'PcCom'],
+// Primero se quitan las frases genéricas del inicio; después se busca un alias
+// de marca y, si no hay, la primera palabra significativa.
+const GENERIC_PREFIX_RE =
+  /^(?:pc\s+de\s+sobremesa|pc\s+sobremesa|ordenador\s+de\s+sobremesa|ordenador\s+sobremesa|sobremesa)\s+/i
+
+function stripGenericPrefix(name) {
+  let out = clean(name)
+  let changed = true
+  while (changed) {
+    changed = false
+    if (GENERIC_PREFIX_RE.test(out)) {
+      out = clean(out.replace(GENERIC_PREFIX_RE, ''))
+      changed = true
+    }
+  }
+  return out
+}
+
+const BRAND_ALIASES = [
   [/\bpc\s*(?:gaming\s*)?racing\b/i, 'PC Racing'],
+  [/\bpc\s*com\b/i, 'PcCom'],
+  [/\bneo\s*-?\s*pc\b/i, 'NeoPC'],
   [/\bepical\b/i, 'Epical-Q'],
   [/\bi?buypower\b/i, 'IBUYPOWER'],
   [/\bvibox\b/i, 'Vibox'],
-  [/\bvist\b/i, 'Vist'],
+  [/\bvist\b/i, 'VIST'],
   [/\btecnowake\b/i, 'Tecnowake'],
   [/\bnitro\s*-?\s*pc\b/i, 'Nitropc'],
   [/\bpcm\b/i, 'PCM'],
-  [/\bpcgam\b/i, 'PCGAM'],
-  [/\bdeep\s*gaming\b/i, 'DeepGaming'],
-  [/\bmegaman[ií]a\b/i, 'Megamania'],
-  [/\bgreed\b/i, 'GREED'],
-  [/\bbeastcom\b/i, 'BEASTCOM'],
   [/\bzone\s*evil\b/i, 'Zone Evil'],
-  [/\bhur[aá]can\b/i, 'Huracan'],
+  [/\bdeep\s*gaming\b/i, 'DeepGaming'],
+  [/\bcaptiva\b/i, 'CAPTIVA'],
+  [/\blenovo\b/i, 'Lenovo'],
   [/\bmsi\b/i, 'MSI'],
   [/\basus\b/i, 'ASUS'],
-  [/\blenovo\b/i, 'Lenovo'],
   [/\bacer\b/i, 'Acer'],
+  [/\bhp\b/i, 'HP'],
   [/\bcooler\s*master\b/i, 'Cooler Master'],
+  [/\bmegaman[ií]a\b/i, 'Megamania'],
+  [/\bbeastcom\b/i, 'BEASTCOM'],
+  [/\bpcgam\b/i, 'PCGAM'],
+  [/\bgreed\b/i, 'GREED'],
+  [/\bhur[aá]can\b/i, 'Huracan'],
   [/\baeon\b/i, 'Aeon'],
   [/\bcentrum\b/i, 'Centrum'],
   [/\bdaitona\b/i, 'Daitona'],
   [/\bracing\b/i, 'PC Racing'],
 ]
 
-function extractBrand(name) {
-  for (const [re, brand] of BRAND_RULES) {
-    if (re.test(name)) return brand
+// Palabras que no identifican una marca: genéricas o puramente técnicas.
+const BRAND_STOPWORDS = new Set([
+  'pc',
+  'ordenador',
+  'sobremesa',
+  'gaming',
+  'de',
+  'del',
+  'con',
+  'y',
+  'el',
+  'la',
+  'los',
+  'las',
+  'un',
+  'una',
+  'para',
+  'por',
+  'intel',
+  'amd',
+  'core',
+  'ryzen',
+  'ultra',
+  'nvidia',
+  'geforce',
+  'rtx',
+  'gtx',
+  'windows',
+  'freedos',
+  'wifi',
+  'ssd',
+  'ram',
+  'gb',
+  'tb',
+  'plus',
+])
+
+function firstSignificantWord(text) {
+  const tokens = text
+    .split(/\s+/)
+    .map((token) => token.replace(/[^\p{L}\p{N}áéíóúüñç-]/giu, ''))
+    .filter(Boolean)
+  for (const token of tokens) {
+    const lower = token.toLowerCase()
+    if (BRAND_STOPWORDS.has(lower)) continue
+    if (/^\d+$/.test(token)) continue
+    if (/^(?:rtx|gtx|rx)\d*/i.test(token)) continue
+    return token
   }
   return ''
+}
+
+function extractBrand(name) {
+  const stripped = stripGenericPrefix(name)
+  for (const [re, brand] of BRAND_ALIASES) {
+    if (re.test(stripped)) return brand
+  }
+  return firstSignificantWord(stripped)
 }
 
 function extractAttributes(name) {
@@ -467,7 +541,25 @@ for (const sku of historySkus) {
       ? round(((currentPrice - prevPrice) / prevPrice) * 100, 2)
       : null
 
+  // Nivel habitual: mediana de hasta 7 scrapes anteriores al último. Si hay
+  // menos de 3 observaciones en esa ventana, se usa el scrape anterior. Así un
+  // pico puntual no convierte una vuelta al precio normal en una gran bajada.
   const priceSeries = dailyRows.map((row) => parsePrice(row.precio))
+  const habitual = habitualStats(priceSeries)
+  const habitualPrice = habitual.level
+  const deltaHabitual = habitual.abs
+  const deltaHabitualPct = habitual.pct
+
+  // Fecha desde la que el precio actual no cambia (inicio del último tramo plano).
+  let sameSince = firstSeen
+  for (let index = 1; index < dailyRows.length; index += 1) {
+    const before = parsePrice(dailyRows[index - 1].precio)
+    const now = parsePrice(dailyRows[index].precio)
+    if (before === null || now === null || Math.abs(now - before) > 0.005) {
+      sameSince = dailyRows[index].fecha
+    }
+  }
+
   const minPriceHistorico = priceSeries.length > 0 ? Math.min(...priceSeries) : null
   const maxPriceHistorico = priceSeries.length > 0 ? Math.max(...priceSeries) : null
   const availability = lastRow && lastRow.disponibilidad ? lastRow.disponibilidad : ''
@@ -488,6 +580,10 @@ for (const sku of historySkus) {
     prevDate,
     deltaAbs,
     deltaPct,
+    habitualPrice,
+    deltaHabitual,
+    deltaHabitualPct,
+    sameSince,
     previousPrice: prevPrice,
     recentChangePct: deltaPct,
     recentDropPct: deltaPct !== null && deltaPct < 0 ? -deltaPct : null,
@@ -551,6 +647,26 @@ for (const [sku, byDate] of dailyBySku) {
   }
 }
 
+// Variación mediana de los MISMOS PCs frente al scrape anterior: solo entran
+// SKUs con precio válido en ambos días. Comparar medianas de conjuntos
+// distintos exagera el movimiento cuando cambia la composición del catálogo.
+const matchedMedianByDate = new Map()
+for (let index = 1; index < allDates.length; index += 1) {
+  const date = allDates[index]
+  const previousDate = allDates[index - 1]
+  const changes = []
+  for (const byDate of dailyBySku.values()) {
+    const currentRow = byDate.get(date)
+    const previousRow = byDate.get(previousDate)
+    if (!currentRow || !previousRow) continue
+    const current = parsePrice(currentRow.precio)
+    const previous = parsePrice(previousRow.precio)
+    if (current === null || previous === null || previous <= 0) continue
+    changes.push(((current - previous) / previous) * 100)
+  }
+  matchedMedianByDate.set(date, changes.length ? round(median(changes), 2) : null)
+}
+
 const scrapes = allDates.map((date) => {
   const bucket = scrapeStats.get(date)
   return {
@@ -560,6 +676,7 @@ const scrapes = allDates.map((date) => {
     withPrice: bucket ? bucket.withPrice.size : 0,
     median: bucket && bucket.prices.length ? median(bucket.prices) : null,
     drops: dropsByDate.get(date) || 0,
+    matchedMedianChange: matchedMedianByDate.get(date) ?? null,
   }
 })
 
@@ -621,4 +738,35 @@ if (failures.length > 0) {
   failures.forEach((name) => console.log(`  - ${name}`))
 } else {
   console.log('\nTodos los productos tienen CPU, RAM, SSD y marca detectados.')
+}
+
+// ---------------------------------------------------------------------------
+// Recuento por marca y comprobación de marcas genéricas
+// ---------------------------------------------------------------------------
+const brandCounts = new Map()
+for (const product of pricesData) {
+  const brand = product.attributes.marca || 'Sin dato'
+  brandCounts.set(brand, (brandCounts.get(brand) || 0) + 1)
+}
+const sortedBrands = [...brandCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es'))
+console.log(`\nRecuento por marca (${sortedBrands.length} marcas):`)
+for (const [brand, count] of sortedBrands) console.log(`  ${String(count).padStart(4)} · ${brand}`)
+
+const FORBIDDEN_BRANDS = new Set(['sobremesa', 'pc', 'ordenador'])
+const forbiddenFound = sortedBrands.filter(([brand]) =>
+  FORBIDDEN_BRANDS.has(brand.toLowerCase())
+)
+const missingBrandCount = brandCounts.get('Sin dato') || 0
+if (forbiddenFound.length) {
+  console.warn(
+    `\nAVISO: marcas genéricas detectadas: ${forbiddenFound
+      .map(([brand, count]) => `${brand} (${count})`)
+      .join(', ')}`
+  )
+}
+if (missingBrandCount > 3) {
+  console.warn(`\nAVISO: ${missingBrandCount} PCs sin marca útil (máximo permitido: 3).`)
+}
+if (!forbiddenFound.length && missingBrandCount <= 3) {
+  console.log('\nMarcas genéricas: ninguna. Sin dato: ' + missingBrandCount + ' PC(s).')
 }

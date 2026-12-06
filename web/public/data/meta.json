@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-06T19:55:23.722Z",
-  "lastScrape": "2026-12-02",
-  "lastScrapeTime": "10:22:44",
+  "generatedAt": "2026-12-06T20:25:42.178Z",
+  "lastScrape": "2026-12-06",
+  "lastScrapeTime": "21:12:13",
   "scrapes": [
     {
       "date": "2026-11-23",
@@ -9,7 +9,8 @@
       "skus": 646,
       "withPrice": 646,
       "median": 2777.73,
-      "drops": 0
+      "drops": 0,
+      "matchedMedianChange": null
     },
     {
       "date": "2026-11-26",
@@ -17,7 +18,8 @@
       "skus": 654,
       "withPrice": 654,
       "median": 2786.6,
-      "drops": 12
+      "drops": 12,
+      "matchedMedianChange": 0
     },
     {
       "date": "2026-11-27",
@@ -25,7 +27,8 @@
       "skus": 654,
       "withPrice": 654,
       "median": 2782.1,
-      "drops": 1
+      "drops": 1,
+      "matchedMedianChange": 0
     },
     {
       "date": "2026-11-28",
@@ -33,7 +36,8 @@
       "skus": 655,
       "withPrice": 655,
       "median": 2777.56,
-      "drops": 42
+      "drops": 42,
+      "matchedMedianChange": 0
     },
     {
       "date": "2026-11-29",
@@ -41,7 +45,8 @@
       "skus": 641,
       "withPrice": 641,
       "median": 2767.05,
-      "drops": 2
+      "drops": 2,
+      "matchedMedianChange": 0
     },
     {
       "date": "2026-11-30",
@@ -49,7 +54,8 @@
       "skus": 562,
       "withPrice": 562,
       "median": 2797.54,
-      "drops": 0
+      "drops": 0,
+      "matchedMedianChange": 0
     },
     {
       "date": "2026-12-01",
@@ -57,7 +63,8 @@
       "skus": 560,
       "withPrice": 560,
       "median": 2800.66,
-      "drops": 13
+      "drops": 13,
+      "matchedMedianChange": 0
     },
     {
       "date": "2026-12-02",
@@ -65,14 +72,24 @@
       "skus": 554,
       "withPrice": 554,
       "median": 2799.5,
-      "drops": 14
+      "drops": 14,
+      "matchedMedianChange": 0
+    },
+    {
+      "date": "2026-12-06",
+      "time": "21:12:13",
+      "skus": 631,
+      "withPrice": 631,
+      "median": 2777.56,
+      "drops": 25,
+      "matchedMedianChange": 0
     }
   ],
   "totals": {
-    "entries": 661,
-    "active": 554,
-    "discontinued": 107,
-    "withPrice": 554,
-    "withPvpr": 581
+    "entries": 664,
+    "active": 631,
+    "discontinued": 33,
+    "withPrice": 631,
+    "withPvpr": 574
   }
 }

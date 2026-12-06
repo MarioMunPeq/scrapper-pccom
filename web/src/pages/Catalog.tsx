@@ -253,8 +253,8 @@ export default function Catalog({
           <div className="results">
             <div className="results-bar">
               <p className="results-bar__count">
-                <strong>{formatNumber(filtered.length)}</strong>{' '}
-                {filtered.length === 1 ? 'PC' : 'PCs'} · página {safePage} de {totalPages}
+                Mostrando <strong>{formatNumber(visible.length)}</strong> de{' '}
+                {formatNumber(filtered.length)} {filtered.length === 1 ? 'PC' : 'PCs'}
               </p>
               <div className="results-bar__actions">
                 <button

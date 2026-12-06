@@ -21,6 +21,10 @@ export interface Product {
   prevDate: string | null
   deltaAbs: number | null
   deltaPct: number | null
+  habitualPrice: number | null
+  deltaHabitual: number | null
+  deltaHabitualPct: number | null
+  sameSince: string | null
   previousPrice: number | null
   recentChangePct: number | null
   recentDropPct: number | null
@@ -51,6 +55,7 @@ export interface Scrape {
   withPrice: number
   median: number | null
   drops: number
+  matchedMedianChange: number | null
 }
 
 export interface Meta {
@@ -175,7 +180,7 @@ export const initialFilters: Filters = {
 
 /** Un movimiento solo cuenta si supera ambos umbrales (ruido fuera). */
 export const SIGNIFICANT_ABS = 1
-export const SIGNIFICANT_PCT = 0.05
+export const SIGNIFICANT_PCT = 0.5
 
 export function isSignificantMovement(
   abs: number | null | undefined,
@@ -201,10 +206,10 @@ export function significantDropCount(products: Product[]): number {
   return products.filter(
     (product) =>
       !product.isDiscontinued &&
-      product.deltaAbs !== null &&
-      product.deltaPct !== null &&
-      product.deltaAbs <= -SIGNIFICANT_ABS &&
-      product.deltaPct <= -SIGNIFICANT_PCT
+      product.deltaHabitual !== null &&
+      product.deltaHabitualPct !== null &&
+      product.deltaHabitual <= -SIGNIFICANT_ABS &&
+      product.deltaHabitualPct <= -SIGNIFICANT_PCT
   ).length
 }
 
@@ -325,6 +330,7 @@ function deriveScrapes(history: HistoryMap): Scrape[] {
     withPrice: byDate.get(date)!.length,
     median: median(byDate.get(date)!),
     drops: drops.get(date) || 0,
+    matchedMedianChange: null,
   }))
 }
 
@@ -356,6 +362,32 @@ export function specLine(product: Product): string {
 
 interface PassOptions {
   skip?: 'cpuFamilies' | 'rams' | 'ssds' | 'brands'
+  brandTotals?: Map<string, number>
+}
+
+export const OTHER_BRANDS = 'Otras'
+
+/** Número de PCs por marca en el universo completo del catálogo. */
+export function brandTotals(products: Product[]): Map<string, number> {
+  const totals = new Map<string, number>()
+  for (const product of products) {
+    const brand = product.attributes.marca
+    if (!brand) continue
+    totals.set(brand, (totals.get(brand) || 0) + 1)
+  }
+  return totals
+}
+
+function matchesBrandFilter(
+  product: Product,
+  selected: string[],
+  totals?: Map<string, number>
+): boolean {
+  const brand = product.attributes.marca
+  if (!brand) return false
+  if (selected.includes(brand)) return true
+  if (!selected.includes(OTHER_BRANDS) || !totals) return false
+  return (totals.get(brand) || 0) < 3
 }
 
 function numeric(value: string): number | null {
@@ -395,12 +427,17 @@ export function passesFilters(
     if (!filters.ssds.includes(product.attributes.ssd)) return false
   }
   if (options.skip !== 'brands' && filters.brands.length) {
-    if (!filters.brands.includes(product.attributes.marca)) return false
+    if (!matchesBrandFilter(product, filters.brands, options.brandTotals)) return false
   }
 
   if (filters.onlyDiscount && !(product.discountPvpr !== null && product.discountPvpr > 0)) return false
   if (filters.onlyMin && !isAtHistoricalMin(product)) return false
-  if (filters.onlyRecentDrop && !(product.deltaPct !== null && product.deltaPct < 0)) return false
+  if (
+    filters.onlyRecentDrop &&
+    !(product.deltaHabitualPct !== null && product.deltaHabitualPct < 0)
+  ) {
+    return false
+  }
   return true
 }
 
@@ -409,7 +446,10 @@ export function filterProducts(
   filters: Filters,
   favorites: Set<string>
 ): Product[] {
-  return products.filter((product) => passesFilters(product, filters, favorites))
+  const totals = brandTotals(products)
+  return products.filter((product) =>
+    passesFilters(product, filters, favorites, { brandTotals: totals })
+  )
 }
 
 export function sortProducts(products: Product[], sort: SortKey): Product[] {
@@ -417,9 +457,9 @@ export function sortProducts(products: Product[], sort: SortKey): Product[] {
   sorted.sort((a, b) => {
     switch (sort) {
       case 'recent-drop':
-        return (a.deltaPct ?? Infinity) - (b.deltaPct ?? Infinity)
+        return (a.deltaHabitualPct ?? Infinity) - (b.deltaHabitualPct ?? Infinity)
       case 'recent-rise':
-        return (b.deltaPct ?? -Infinity) - (a.deltaPct ?? -Infinity)
+        return (b.deltaHabitualPct ?? -Infinity) - (a.deltaHabitualPct ?? -Infinity)
       case 'price-asc':
         return (a.currentPrice ?? Infinity) - (b.currentPrice ?? Infinity)
       case 'price-desc':
@@ -475,7 +515,10 @@ export function filterOptions(
   favorites: Set<string>,
   group: FilterGroup
 ): FilterOption[] {
-  const base = products.filter((product) => passesFilters(product, filters, favorites, { skip: group }))
+  const totals = brandTotals(products)
+  const base = products.filter((product) =>
+    passesFilters(product, filters, favorites, { skip: group, brandTotals: totals })
+  )
   const counts = new Map<string, number>()
   for (const product of base) {
     const value =
@@ -511,6 +554,21 @@ export function filterOptions(
   }
   if (group === 'rams' || group === 'ssds') {
     return list.sort((a, b) => storageScore(a.value) - storageScore(b.value) || a.value.localeCompare(b.value))
+  }
+  if (group === 'brands') {
+    const main = list.filter((option) => (totals.get(option.value) || 0) >= 3)
+    const rest = list.filter((option) => (totals.get(option.value) || 0) < 3)
+    if (rest.length) {
+      main.push({
+        value: OTHER_BRANDS,
+        count: rest.reduce((sum, option) => sum + option.count, 0),
+      })
+    }
+    return main.sort((a, b) => {
+      if (a.value === OTHER_BRANDS) return 1
+      if (b.value === OTHER_BRANDS) return -1
+      return a.value.localeCompare(b.value, 'es')
+    })
   }
   return list.sort((a, b) => a.value.localeCompare(b.value, 'es'))
 }
@@ -551,6 +609,8 @@ export function catalogValueSets(products: Product[]): FilterValueSets {
     if (product.attributes.ssd) sets.ssds.add(product.attributes.ssd)
     if (product.attributes.marca) sets.brands.add(product.attributes.marca)
   }
+  const totals = brandTotals(products)
+  if ([...totals.values()].some((count) => count < 3)) sets.brands.add(OTHER_BRANDS)
   return sets
 }
 
@@ -633,6 +693,7 @@ export interface Stats {
   updated: string | null
   prevScrape: Scrape | null
   medianDeltaPct: number | null
+  matchedMedianChange: number | null
   withPrice: number
 }
 
@@ -643,10 +704,12 @@ export function datasetStats(dataset: Dataset): Stats {
   const medianPrice = median(prices)
   const scraper = dataset.meta.scrapes
   const prevScrape = scraper.length >= 2 ? scraper[scraper.length - 2] : null
+  const currentScrape = scraper.length >= 1 ? scraper[scraper.length - 1] : null
   const medianDeltaPct =
     medianPrice !== null && prevScrape?.median != null && prevScrape.median > 0
       ? ((medianPrice - prevScrape.median) / prevScrape.median) * 100
       : null
+  const matchedMedianChange = currentScrape?.matchedMedianChange ?? null
   const withDiscount = active.filter((product) => (product.discountPvpr ?? 0) > 0).length
   return {
     total: active.length,
@@ -661,6 +724,7 @@ export function datasetStats(dataset: Dataset): Stats {
       : latestUpdated(dataset.products),
     prevScrape,
     medianDeltaPct,
+    matchedMedianChange,
     withPrice: withPrice.length,
   }
 }
@@ -684,15 +748,15 @@ export function movements(products: Product[], direction: 'down' | 'up', limit =
     .filter(
       (product) =>
         !product.isDiscontinued &&
-        product.deltaPct !== null &&
-        product.deltaAbs !== null &&
-        isSignificantMovement(product.deltaAbs, product.deltaPct) &&
-        (direction === 'down' ? product.deltaPct < 0 : product.deltaPct > 0)
+        product.deltaHabitualPct !== null &&
+        product.deltaHabitual !== null &&
+        isSignificantMovement(product.deltaHabitual, product.deltaHabitualPct) &&
+        (direction === 'down' ? product.deltaHabitualPct < 0 : product.deltaHabitualPct > 0)
     )
     .map((product) => ({
       product,
-      abs: product.deltaAbs ?? 0,
-      pct: product.deltaPct as number,
+      abs: product.deltaHabitual ?? 0,
+      pct: product.deltaHabitualPct as number,
     }))
   list.sort((a, b) => (direction === 'down' ? a.pct - b.pct : b.pct - a.pct))
   return list.slice(0, limit)

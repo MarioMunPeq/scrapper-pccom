@@ -8,6 +8,13 @@ interface ChipDeltaProps {
   className?: string
   /** Fecha del scrape anterior: "27/11" para "▾ −7,7 % vs 27/11". */
   vs?: string | null
+  /** Texto adicional tras el porcentaje; sustituye al "vs {vs}" por defecto. */
+  suffix?: string | null
+  /**
+   * Texto plano cuando no hay movimiento significativo. Si se omite se usa
+   * "Mismo precio"; nunca se dibuja una caja para el estado plano.
+   */
+  flatText?: string | null
 }
 
 function DeltaGlyph({ direction }: { direction: 'down' | 'up' }) {
@@ -28,11 +35,18 @@ function DeltaGlyph({ direction }: { direction: 'down' | 'up' }) {
   )
 }
 
-export default function ChipDelta({ pct, abs, title, className = '', vs = null }: ChipDeltaProps) {
+export default function ChipDelta({
+  pct,
+  abs,
+  title,
+  className = '',
+  vs = null,
+  suffix = null,
+  flatText = null,
+}: ChipDeltaProps) {
   if (pct === null || pct === undefined || !Number.isFinite(pct)) return null
 
   const hasAbs = abs !== null && abs !== undefined && Number.isFinite(abs)
-  const zeroAbs = hasAbs ? Math.round(Math.abs(abs as number) * 100) === 0 : pct === 0
   // Los valores por debajo del umbral son ruido: se muestran en neutro.
   const significant = hasAbs
     ? isSignificantMovement(abs, pct)
@@ -40,13 +54,14 @@ export default function ChipDelta({ pct, abs, title, className = '', vs = null }
   const direction = pct < 0 ? 'down' : pct > 0 ? 'up' : 'flat'
   const flat = !significant || direction === 'flat'
 
-  if (zeroAbs && direction === 'flat') {
+  if (flat) {
     return (
       <span
-        className={`chip-delta chip-delta--flat${className ? ` ${className}` : ''}`}
+        className={`movement-flat${className ? ` ${className}` : ''}`}
         data-delta-abs={hasAbs ? abs : undefined}
+        data-flat="true"
       >
-        Sin cambios
+        {flatText || 'Mismo precio'}
       </span>
     )
   }
@@ -58,13 +73,17 @@ export default function ChipDelta({ pct, abs, title, className = '', vs = null }
       : formatPercent(pct, 'abs', abs))
   return (
     <span
-      className={`chip-delta chip-delta--${flat ? 'flat' : direction}${className ? ` ${className}` : ''}`}
+      className={`chip-delta chip-delta--${direction}${className ? ` ${className}` : ''}`}
       title={computedTitle}
       data-delta-abs={hasAbs ? abs : undefined}
     >
-      {!flat && <DeltaGlyph direction={direction as 'down' | 'up'} />}
+      <DeltaGlyph direction={direction as 'down' | 'up'} />
       {formatPercent(pct, 'signed', abs)}
-      {vs && <span className="chip-delta__vs">vs {vs}</span>}
+      {suffix ? (
+        <span className="chip-delta__vs">{suffix}</span>
+      ) : (
+        vs && <span className="chip-delta__vs">vs {vs}</span>
+      )}
     </span>
   )
 }

@@ -11,6 +11,7 @@ import {
 } from '../lib/format'
 import {
   isAtHistoricalMin,
+  isSignificantMovement,
   movementTrend,
   type FavoriteSaved,
   type Product,
@@ -38,20 +39,26 @@ export default function ProductCard({
   const compareDisabled = isFull && !inCompare
   const atMin = isAtHistoricalMin(product)
   const specs = [
-    product.attributes.cpu.replace(/^(AMD|Intel)\s+/i, ''),
+    product.cpuFamily && product.cpuFamily !== 'Otros' ? product.cpuFamily : '',
     product.attributes.ram,
     product.attributes.ssd,
   ].filter(Boolean)
-  const brand = product.attributes.marca || 'Sobremesa'
+  const brand = product.attributes.marca || 'Sin dato'
   const sparkValues =
     product.sparkline.length > 0
       ? product.sparkline
       : product.currentPrice !== null
         ? [product.currentPrice]
         : []
-  const trend = movementTrend(product.deltaAbs, product.deltaPct)
-  const prevLabel = product.prevDate ? formatDayMonthNumeric(product.prevDate) : null
-  const firstObservation = product.prevDate === null || product.deltaPct === null
+  const trend = movementTrend(product.deltaHabitual, product.deltaHabitualPct)
+  const flatSince = product.sameSince || product.firstSeen
+  const flatText = flatSince ? `Mismo precio desde ${formatDayMonth(flatSince)}` : 'Mismo precio'
+  const firstObservation = product.prevDate === null || product.deltaHabitualPct === null
+  const hasHabitualMovement =
+    product.deltaHabitual !== null &&
+    product.deltaHabitualPct !== null &&
+    isSignificantMovement(product.deltaHabitual, product.deltaHabitualPct)
+  const beforeLabel = product.prevDate ? formatDayMonthNumeric(product.prevDate) : null
   const hasBadge = product.isNew || atMin || product.isDiscontinued
   const pvprPct =
     product.pvpr !== null && product.discountPvpr !== null && product.discountPvpr > 0
@@ -90,26 +97,10 @@ export default function ProductCard({
           )}
           <button
             type="button"
-            className={`card__compare${inCompare ? ' is-on' : ''}`}
-            aria-pressed={inCompare}
-            aria-label={`${inCompare ? 'Quitar' : 'Añadir'} ${product.name} a la comparación`}
-            title={compareDisabled ? 'Máximo 4 PCs' : undefined}
-            disabled={compareDisabled}
-            onClick={(event) => {
-              event.preventDefault()
-              event.stopPropagation()
-              toggleCompare(product.sku)
-            }}
-          >
-            <span className="card__compare-glyph">
-              <ArrowLeftRight size={16} strokeWidth={1.6} aria-hidden="true" />
-            </span>
-          </button>
-          <button
-            type="button"
             className={`card__fav${isFavorite ? ' is-on' : ''}`}
             aria-pressed={isFavorite}
             aria-label={isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
+            data-tooltip={isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
             onClick={(event) => {
               event.preventDefault()
               event.stopPropagation()
@@ -151,9 +142,20 @@ export default function ProductCard({
           {firstObservation ? (
             <span className="card__first-observation">Primera observación</span>
           ) : (
-            <ChipDelta pct={product.deltaPct} abs={product.deltaAbs} vs={prevLabel} />
+            <ChipDelta
+              pct={product.deltaHabitualPct}
+              abs={product.deltaHabitual}
+              vs="habitual"
+              flatText={flatText}
+            />
           )}
         </div>
+
+        {!firstObservation && hasHabitualMovement && product.prevPrice !== null && (
+          <span className="movement-before">
+            Antes: {formatPrice(product.prevPrice)} ({beforeLabel})
+          </span>
+        )}
 
         <div className="card__price-pvpr" data-price-row="3">
           <PvprLine pvpr={product.pvpr} pct={pvprPct} />
@@ -186,6 +188,23 @@ export default function ProductCard({
               : 'Descatalogado'
             : product.availabilityShort || 'Disponibilidad sin dato'}
         </span>
+        <button
+          type="button"
+          className={`card__compare card__compare--foot${inCompare ? ' is-on' : ''}`}
+          aria-pressed={inCompare}
+          aria-label={`${inCompare ? 'Quitar' : 'Añadir'} ${product.name} a la comparación`}
+          data-tooltip={compareDisabled ? 'Máximo 4 PCs' : inCompare ? 'Quitar de la comparación' : 'Comparar'}
+          disabled={compareDisabled}
+          onClick={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            toggleCompare(product.sku)
+          }}
+        >
+          <span className="card__compare-glyph">
+            <ArrowLeftRight size={16} strokeWidth={1.6} aria-hidden="true" />
+          </span>
+        </button>
         {product.url && (
           <a
             className="card__external"
@@ -193,6 +212,7 @@ export default function ProductCard({
             target="_blank"
             rel="noreferrer noopener"
             aria-label={`Ver ${product.name} en PcComponentes`}
+            data-tooltip="Ver en PcComponentes"
             onClick={(event) => event.stopPropagation()}
           >
             <ArrowUpRight size={16} strokeWidth={1.5} aria-hidden="true" />

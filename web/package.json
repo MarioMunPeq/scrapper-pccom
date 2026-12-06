@@ -8,11 +8,12 @@
     "audit": "node scripts/audit.mjs",
     "validate": "node scripts/validate-data.mjs",
     "test:validation": "node --test scripts/validate-data.test.mjs",
+    "test:habitual": "node --test scripts/habitual.test.mjs",
     "analysis": "node scripts/build-analysis.mjs",
     "test:analysis": "node --test scripts/build-analysis.test.mjs",
     "build": "npm run validate && node scripts/build-prices.js && node scripts/build-analysis.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "check": "npm run validate && npm run test:validation && npm run test:analysis && tsc --noEmit && vite build && node scripts/check-layout.mjs"
+    "check": "npm run validate && npm run test:validation && npm run test:habitual && npm run test:analysis && tsc --noEmit && vite build && node scripts/check-layout.mjs"
   },
   "dependencies": {
     "@fontsource/instrument-serif": "^5.3.0",

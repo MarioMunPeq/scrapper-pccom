@@ -17,6 +17,7 @@ import {
   formatGapRange,
   formatNumber,
   formatPercent,
+  formatPrice,
   formatSignedPrice,
   isoFromDay,
   plural,
@@ -124,8 +125,18 @@ export default function Product({
       : null
   const totalPct =
     totalAbs !== null && product.firstPrice ? (totalAbs / product.firstPrice) * 100 : null
-  const firstObservation = product.prevDate === null || product.deltaPct === null
+  const firstObservation = product.prevDate === null || product.deltaHabitualPct === null
   const prevLabel = product.prevDate ? formatDayMonthNumeric(product.prevDate) : null
+  const flatSince = product.sameSince || product.firstSeen
+  const flatText = flatSince ? `Mismo precio desde ${formatDayMonth(flatSince)}` : 'Mismo precio'
+  const hasHabitualMovement =
+    product.deltaHabitual !== null &&
+    product.deltaHabitualPct !== null &&
+    isSignificantMovement(product.deltaHabitual, product.deltaHabitualPct)
+  const habitualPctText =
+    product.deltaHabitualPct === 0
+      ? '0,0 %'
+      : formatPercent(product.deltaHabitualPct, 'signed', product.deltaHabitual)
   const pvprPct =
     product.pvpr !== null && product.discountPvpr !== null && product.discountPvpr > 0
       ? -product.discountPvpr
@@ -177,20 +188,38 @@ export default function Product({
   }
 
   const price = product.currentPrice
+  const withinPrice = (value: number | null) =>
+    price !== null && price > 0 && value !== null && Math.abs(value - price) / price <= 0.15
   const candidates = products
     .filter((item) => item.sku !== product.sku && !item.isDiscontinued && item.currentPrice !== null)
     .map((item) => ({
       product: item,
-      score:
-        (item.cpuFamily === product.cpuFamily ? 3 : 0) +
-        (item.attributes.marca === product.attributes.marca ? 1 : 0),
       diff: price !== null ? Math.abs((item.currentPrice as number) - price) : 0,
     }))
-  const preferred = candidates.filter((item) => item.score > 0)
-  const similar = (preferred.length ? preferred : candidates)
-    .sort((a, b) => b.score - a.score || a.diff - b.diff)
-    .slice(0, 3)
-    .map((item) => item.product)
+  const sameProfile = candidates
+    .filter(
+      (item) =>
+        item.product.cpuFamily === product.cpuFamily &&
+        item.product.attributes.ram === product.attributes.ram &&
+        withinPrice(item.product.currentPrice)
+    )
+    .sort((a, b) => a.diff - b.diff)
+  let similar = sameProfile.slice(0, 3).map((item) => item.product)
+  let similarRule: 'profile' | 'hardware-price' =
+    sameProfile.length >= 3 ? 'profile' : 'hardware-price'
+  if (similar.length < 3) {
+    const chosen = new Set(similar.map((item) => item.sku))
+    const fill = candidates
+      .filter(
+        (item) =>
+          item.product.cpuFamily === product.cpuFamily &&
+          withinPrice(item.product.currentPrice) &&
+          !chosen.has(item.product.sku)
+      )
+      .sort((a, b) => a.diff - b.diff)
+    similar = [...similar, ...fill.map((item) => item.product)].slice(0, 3)
+    if (!similar.length) similarRule = 'profile'
+  }
 
   return (
     <div className="page product">

@@ -9,6 +9,7 @@ import type { HistoryMap, Meta, Product } from '../lib/data'
 import {
   activeProducts,
   datasetStats,
+  isSignificantMovement,
   movementTrend,
   movements,
   priceRanges,
@@ -17,6 +18,7 @@ import {
 import {
   formatDateTime,
   formatDayMonth,
+  formatDayMonthNumeric,
   formatNumber,
   formatPrice,
   formatPriceRange,
@@ -55,15 +57,22 @@ function MovementRow({
     : product.currentPrice !== null
       ? [product.currentPrice]
       : []
-  const trend = isNew ? 'flat' : movementTrend(product.deltaAbs, product.deltaPct)
+  const trend = isNew ? 'flat' : movementTrend(product.deltaHabitual, product.deltaHabitualPct)
   const direction = trend === 'flat' ? 'is-flat' : trend === 'down' ? 'is-down' : 'is-up'
+  const flatSince = product.sameSince || product.firstSeen
+  const flatText = flatSince ? `Mismo precio desde ${formatDayMonth(flatSince)}` : 'Mismo precio'
+  const beforeLabel = product.prevDate ? formatDayMonthNumeric(product.prevDate) : null
+  const hasHabitualMovement =
+    product.deltaHabitual !== null &&
+    product.deltaHabitualPct !== null &&
+    isSignificantMovement(product.deltaHabitual, product.deltaHabitualPct)
   return (
     <a
       className="movement"
       href={productHref(product.sku)}
       onClick={() => onOpen(product.sku)}
-      data-delta-abs={!isNew && product.deltaAbs !== null ? product.deltaAbs : undefined}
-      data-delta-pct={!isNew && product.deltaPct !== null ? product.deltaPct : undefined}
+      data-delta-abs={!isNew && product.deltaHabitual !== null ? product.deltaHabitual : undefined}
+      data-delta-pct={!isNew && product.deltaHabitualPct !== null ? product.deltaHabitualPct : undefined}
     >
       <span className="movement__pos">{String(rank + 1).padStart(2, '0')}</span>
       <span className="movement__body">
@@ -95,10 +104,20 @@ function MovementRow({
             <span className="badge badge--new" data-micro="true">Nuevo</span>
           ) : (
             <>
-              <ChipDelta pct={product.deltaPct} abs={product.deltaAbs} />
-              {product.deltaAbs !== null && product.deltaAbs !== 0 && (
+              <ChipDelta
+                pct={product.deltaHabitualPct}
+                abs={product.deltaHabitual}
+                vs="habitual"
+                flatText={flatText}
+              />
+              {hasHabitualMovement && product.deltaHabitual !== null && (
                 <span className={`movement__delta movement__delta--${trend}`}>
-                  {formatSignedPrice(product.deltaAbs, 2)}
+                  {formatSignedPrice(product.deltaHabitual, 2)}
+                </span>
+              )}
+              {hasHabitualMovement && product.prevPrice !== null && (
+                <span className="movement-before">
+                  Antes: {formatPrice(product.prevPrice)} ({beforeLabel})
                 </span>
               )}
             </>
@@ -250,10 +269,14 @@ export default function Home({
               </strong>
             </div>
             <div className="hero-panel__caption">
-              {stats.medianDeltaPct !== null && stats.prevScrape ? (
+              {stats.matchedMedianChange !== null && stats.prevScrape ? (
                 <ChipDelta
-                  pct={stats.medianDeltaPct}
-                  title={`Frente al scrape del ${formatDayMonth(stats.prevScrape.date)}`}
+                  pct={stats.matchedMedianChange}
+                  suffix={`Mismos PCs vs ${formatDayMonth(stats.prevScrape.date)}`}
+                  flatText={`Mismos PCs vs ${formatDayMonth(stats.prevScrape.date)}`}
+                  title={`Variación mediana de los mismos PCs frente al scrape del ${formatDayMonth(
+                    stats.prevScrape.date
+                  )}`}
                 />
               ) : null}
               <span>Mediana de {formatNumber(stats.withPrice)} PCs con precio</span>
