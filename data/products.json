@@ -112,7 +112,7 @@
     "url": "https://www.pccomponentes.com/pc-racing-sigma-gaming-intel-core-i7-12700kf-32gb-2tb-ssd-rtx-5070-windows-11"
   },
   "10870508": {
-    "name": "PC Racing Sigma Gaming Intel Core i7-12700KF/32GB/1TB SSD/RTX 5070",
+    "name": "PC Sobremesa PC Racing Sigma Intel Core i7-12700KF 32GB 1TB SSD RTX 5070 Windows 11",
     "url": "https://www.pccomponentes.com/pc-racing-sigma-gaming-intel-core-i7-12700kf-32gb-1tb-ssd-rtx-5070"
   },
   "10870661": {
@@ -376,7 +376,7 @@
     "url": "https://www.pccomponentes.com/pc-epical-q-novacore-intel-core-i9-14900kf-64gb-2tb-nvme-rtx-5070-plus-windows-11-pro"
   },
   "10890802": {
-    "name": "Epical-q Sylaryan Intel Core I9 12900kf, 64gb, 2tb Nvme, Rtx 5070 + Windows 11 Pro",
+    "name": "Epical-Q Sylaryan Intel Core i9-12900KF, 64GB, 2TB SSD NVMe, RTX 5070 + Windows 11 Pro",
     "url": "https://www.pccomponentes.com/pc-epical-q-sylaryan-intel-core-i9-12900kf-64gb-2tb-nvme-rtx-5070-windows-11-pro"
   },
   "10891582": {
@@ -1082,6 +1082,10 @@
   "11026529": {
     "name": "PC Sobremesa BEASTCOM Q5 Pro Gaming AMD Ryzen 9 5900X 16GB 1TB SSD RTX 5070 Windows 11 WiFi 5",
     "url": "https://www.pccomponentes.com/pc-sobremesa-beastcom-q5-pro-gaming-amd-ryzen-9-5900x-16gb-1tb-ssd-rtx-5070-windows-11-wifi-5"
+  },
+  "11027783": {
+    "name": "PcCom Studio Intel Core Ultra 5 250K Plus / 32GB / 2TB SSD / RTX 5070 / Windows 11 Pro",
+    "url": "https://www.pccomponentes.com/pccom-studio-intel-core-ultra-5-250k-plus-32gb-2tb-ssd-rtx-5070-windows-11-pro"
   },
   "11032122": {
     "name": "Epical-Q Mareonix Plus Intel Core i7-14700F, 32GB, 1TB SSD NVMe, RTX 5070 + Windows 11 Pro",
@@ -2443,6 +2447,10 @@
     "name": "PC Sobremesa Captiva 104632 AMD Ryzen 7 9800X3D 32GB 1TB SSD RTX 5070 Windows 11",
     "url": "https://www.pccomponentes.com/pc-sobremesa-captiva-104632-amd-ryzen-7-9800x3d-32gb-1tb-ssd-rtx-5070-windows-11"
   },
+  "11187739": {
+    "name": "PC sobremesa Captiva 93390 Intel Core i7-14700KF 32 GB 1 TB SSD RTX 5070 FreeDOS",
+    "url": "https://www.pccomponentes.com/pc-sobremesa-captiva-93390-intel-core-i7-14700kf-32-gb-1-tb-ssd-rtx-5070-freedos"
+  },
   "11190896": {
     "name": "PcCom Imperial AMD Ryzen 7 5700X / 32GB / 1TB SSD / RTX 5070 / Windows 11 Home Magic City",
     "url": "https://www.pccomponentes.com/pccom-imperial-amd-ryzen-7-5700x-32gb-1tb-ssd-rtx-5070-windows-11-home-magic-city"
@@ -2562,6 +2570,10 @@
   "11219621": {
     "name": "PC sobremesa Vist AMD Ryzen 7 8700F 32GB 1TB SSD RTX 5070 Windows 11",
     "url": "https://www.pccomponentes.com/pc-sobremesa-vist-amd-ryzen-7-8700f-32gb-1tb-ssd-rtx-5070-windows-11"
+  },
+  "11220802": {
+    "name": "PC sobremesa Lenovo LOQ 26ADR10 AMD Ryzen 7 8745HX 16GB 1TB SSD RTX 5070 Windows 11",
+    "url": "https://www.pccomponentes.com/pc-sobremesa-lenovo-loq-26adr10-amd-ryzen-7-8745hx-16gb-1tb-ssd-rtx-5070-windows-11"
   },
   "11220826": {
     "name": "PC Sobremesa Vist PbA AMD Ryzen 9 9950X3D 32GB 1TB SSD RTX 5070 Windows 11 Pro",
